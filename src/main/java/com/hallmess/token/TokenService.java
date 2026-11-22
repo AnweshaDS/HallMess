@@ -7,4 +7,7 @@ public interface TokenService {
 
     /** Revokes the token for a selection that was opted out before the cutoff. */
     void revokeToken(Long selectionId);
+
+    /** Number of tokens for this meal that staff have scanned (status USED). */
+    long countUsedTokens(Long mealId);
 }
