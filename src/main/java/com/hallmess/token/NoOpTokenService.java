@@ -15,4 +15,9 @@ public class NoOpTokenService implements TokenService {
     public void revokeToken(Long selectionId) {
         // intentionally empty until the token module is implemented
     }
+
+    @Override
+    public long countUsedTokens(Long mealId) {
+        return 0L;
+    }
 }
