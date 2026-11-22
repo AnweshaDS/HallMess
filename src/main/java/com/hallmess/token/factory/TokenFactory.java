@@ -27,7 +27,7 @@ public class TokenFactory {
         if (selection == null) {
             throw new IllegalArgumentException("selection is required");
         }
-        return new MealToken(selection, generateCode(), LocalDateTime.now(clock));
+        return new MealToken(selection, newCode(), LocalDateTime.now(clock));
     }
 
     public GuestToken createGuestToken(Long residentId, Meal meal, String guestName) {
@@ -40,11 +40,12 @@ public class TokenFactory {
         if (guestName == null || guestName.isBlank()) {
             throw new IllegalArgumentException("guestName is required");
         }
-        return new GuestToken(residentId, meal, guestName.trim(), generateCode(),
+        return new GuestToken(residentId, meal, guestName.trim(), newCode(),
                 meal.getPrice(), LocalDateTime.now(clock));
     }
 
-    private String generateCode() {
+    /** Returns a new unique token code (32 hex characters). */
+    public String newCode() {
         return UUID.randomUUID().toString().replace("-", "");
     }
 }
