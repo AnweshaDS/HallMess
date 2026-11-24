@@ -16,4 +16,6 @@ public interface MealSelectionRepository extends JpaRepository<MealSelection, Lo
     List<MealSelection> findByMealIdAndStatus(Long mealId, SelectionStatus status);
 
     long countByMealIdAndStatus(Long mealId, SelectionStatus status);
+
+    boolean existsByMealId(Long mealId);
 }

@@ -19,4 +19,8 @@ public interface MealRepository extends JpaRepository<Meal, Long> {
     Optional<Meal> findByMealDateAndType(LocalDate mealDate, MealType type);
 
     List<Meal> findByStatusAndCutoffTimeBefore(MealStatus status, LocalDateTime time);
+
+    boolean existsByMealDateAndType(LocalDate mealDate, MealType type);
+
+    boolean existsByMenuItemsId(Long menuItemId);
 }
