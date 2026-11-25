@@ -110,7 +110,7 @@ public class MealOffPeriodService {
 
     private void rejectOverlap(Long residentId, MealOffPeriodRequest request, Long ignoreId) {
         boolean overlaps = periodRepository.findByResidentId(residentId).stream()
-                .filter(other -> !other.getId().equals(ignoreId))
+                .filter(other -> ignoreId == null || !ignoreId.equals(other.getId()))
                 .anyMatch(other -> !other.getStartDate().isAfter(request.endDate())
                         && !other.getEndDate().isBefore(request.startDate()));
         if (overlaps) {
