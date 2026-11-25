@@ -47,4 +47,12 @@ public interface MealTokenRepository extends JpaRepository<MealToken, Long> {
                                      @Param("status") TokenStatus status,
                                      @Param("startDate") LocalDate startDate,
                                      @Param("endDate") LocalDate endDate);
+
+    @Query("""
+            select t from MealToken t join fetch t.selection s join fetch s.meal m
+            where s.residentId = :residentId and m.mealDate = :mealDate
+            order by m.id
+            """)
+    List<MealToken> findByResidentIdAndMealDate(@Param("residentId") Long residentId,
+                                                @Param("mealDate") LocalDate mealDate);
 }
