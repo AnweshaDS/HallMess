@@ -13,6 +13,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import com.hallmess.meal.config.MessConfig;
+import java.time.temporal.ChronoUnit;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -101,6 +103,12 @@ public class MealOffPeriodService {
     private void validateDates(MealOffPeriodRequest request, LocalDate existingStart) {
         if (request.endDate().isBefore(request.startDate())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "End date must not be before start date");
+        }
+        long days = ChronoUnit.DAYS.between(request.startDate(), request.endDate()) + 1;
+        int maxDays = MessConfig.getInstance().maxMealOffDays();
+        if (days > maxDays) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "A meal-off period can be at most " + maxDays + " days");
         }
         LocalDate today = LocalDate.now(clock);
         if (request.startDate().isBefore(today) && !request.startDate().equals(existingStart)) {

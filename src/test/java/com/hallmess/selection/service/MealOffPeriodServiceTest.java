@@ -136,4 +136,14 @@ class MealOffPeriodServiceTest {
         assertEquals(404, ex.getStatusCode().value());
         verify(periodRepository, never()).delete(any());
     }
+    @Test
+    void create_periodLongerThanTheConfiguredMaximum_returnsBadRequest() {
+        residentExists();
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> service.create(1L, request("2026-12-05", "2030-01-01")));
+
+        assertEquals(400, ex.getStatusCode().value());
+        verify(periodRepository, never()).save(any());
+    }
 }

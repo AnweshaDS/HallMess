@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My meal tokens - HallMess</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+</head>
+<body>
+  <header class="topbar">
+    <strong>HallMess</strong>
+    <nav>
+      <a href="/token.html" class="active">My tokens</a>
+      <a href="/guest.html">Guest tokens</a>
+      <a href="#" id="logout">Log out</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <h1>My meal tokens</h1>
+    <p class="hint">Opt in to a meal first. Your token then appears here, and staff scan its QR code at the counter.</p>
+
+    <div class="row">
+      <label for="date">Date</label>
+      <input type="date" id="date">
+      <button id="load">Show tokens</button>
+    </div>
+
+    <div id="message" class="message" role="status"></div>
+    <div id="list" class="cards"></div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    (function () {
+      if (!getToken()) {
+        window.location.href = '/login.html';
+        return;
+      }
+
+      var STATUS_LABELS = { ISSUED: 'Ready to use', USED: 'Used', REVOKED: 'Cancelled', EXPIRED: 'Expired' };
+      var dateInput = document.getElementById('date');
+      var loadButton = document.getElementById('load');
+      var messageBox = document.getElementById('message');
+      var list = document.getElementById('list');
+      var objectUrls = [];
+
+      document.getElementById('logout').addEventListener('click', function (event) {
+        event.preventDefault();
+        logout();
+      });
+
+      if (!hasRole('ROLE_RESIDENT')) {
+        showMessage('This page is for residents. Please log in with a resident account.', 'error');
+        loadButton.disabled = true;
+        return;
+      }
+
+      dateInput.value = todayString();
+      loadButton.addEventListener('click', loadTokens);
+      window.addEventListener('pagehide', releaseImages);
+      loadTokens();
+
+      function showMessage(text, kind) {
+        messageBox.textContent = text;
+        messageBox.className = 'message' + (kind ? ' ' + kind : '');
+      }
+
+      function todayString() {
+        var d = new Date();
+        var month = String(d.getMonth() + 1).padStart(2, '0');
+        var day = String(d.getDate()).padStart(2, '0');
+        return d.getFullYear() + '-' + month + '-' + day;
+      }
+
+      function make(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) { node.className = className; }
+        if (text !== undefined) { node.textContent = text; }
+        return node;
+      }
+
+      function releaseImages() {
+        objectUrls.forEach(function (url) { URL.revokeObjectURL(url); });
+        objectUrls = [];
+      }
+
+      async function showQr(token, holder, button) {
+        button.disabled = true;
+        try {
+          var response = await apiFetch('/api/tokens/' + token.id + '/qr', { raw: true });
+          var blob = await response.blob();
+          var url = URL.createObjectURL(blob);
+          objectUrls.push(url);
+          var img = document.createElement('img');
+          img.className = 'qr';
+          img.alt = 'QR code for ' + token.mealType + ' on ' + token.mealDate;
+          img.src = url;
+          holder.textContent = '';
+          holder.appendChild(img);
+        } catch (e) {
+          holder.textContent = e.message;
+          button.disabled = false;
+        }
+      }
+
+      function renderToken(token) {
+        var card = make('div', 'card');
+        card.appendChild(make('h3', '', token.mealType + ' on ' + token.mealDate));
+
+        var meta = make('p', 'meta');
+        meta.appendChild(make('span', 'badge ' + token.status, STATUS_LABELS[token.status] || token.status));
+        card.appendChild(meta);
+
+        if (token.status === 'ISSUED') {
+          var holder = make('div');
+          var button = make('button', '', 'Show QR code');
+          button.addEventListener('click', function () { showQr(token, holder, button); });
+          card.appendChild(button);
+          card.appendChild(holder);
+          card.appendChild(make('p', 'meta', 'Show this QR code at the counter. It works only once.'));
+        }
+        list.appendChild(card);
+      }
+
+      async function loadTokens() {
+        releaseImages();
+        list.textContent = '';
+        showMessage('Loading...', '');
+        try {
+          var tokens = await apiFetch('/api/tokens/me?date=' + encodeURIComponent(dateInput.value));
+          if (!tokens || tokens.length === 0) {
+            showMessage('No tokens for this date. Opt in to a meal first.', '');
+            return;
+          }
+          showMessage('', '');
+          tokens.forEach(renderToken);
+        } catch (e) {
+          showMessage(e.message, 'error');
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
