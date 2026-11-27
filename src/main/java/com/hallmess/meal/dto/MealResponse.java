@@ -4,6 +4,7 @@ import com.hallmess.meal.entity.Meal;
 import com.hallmess.meal.entity.MealStatus;
 import com.hallmess.meal.entity.MealType;
 import com.hallmess.menu.dto.MenuItemResponse;
+import com.hallmess.menu.flyweight.MenuItemFlyweightFactory;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -21,9 +22,9 @@ public record MealResponse(
         List<MenuItemResponse> menuItems
 ) {
 
-    public static MealResponse from(Meal meal) {
+    public static MealResponse from(Meal meal, MenuItemFlyweightFactory menuItemFlyweights) {
         List<MenuItemResponse> items = meal.getMenuItems().stream()
-                .map(MenuItemResponse::from)
+                .map(menuItemFlyweights::get)
                 .sorted(Comparator.comparing(MenuItemResponse::name))
                 .toList();
         return new MealResponse(meal.getId(), meal.getMealDate(), meal.getType(), meal.getPrice(),

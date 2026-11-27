@@ -7,6 +7,7 @@ import com.hallmess.meal.entity.MealStatus;
 import com.hallmess.meal.exception.MealNotFoundException;
 import com.hallmess.meal.repository.MealRepository;
 import com.hallmess.menu.entity.MenuItem;
+import com.hallmess.menu.flyweight.MenuItemFlyweightFactory;
 import com.hallmess.menu.repository.MenuItemRepository;
 import com.hallmess.selection.repository.MealSelectionRepository;
 import org.springframework.http.HttpStatus;
@@ -27,13 +28,16 @@ public class MealService {
     private final MealRepository mealRepository;
     private final MenuItemRepository menuItemRepository;
     private final MealSelectionRepository selectionRepository;
+    private final MenuItemFlyweightFactory menuItemFlyweights;
 
     public MealService(MealRepository mealRepository,
                        MenuItemRepository menuItemRepository,
-                       MealSelectionRepository selectionRepository) {
+                       MealSelectionRepository selectionRepository,
+                       MenuItemFlyweightFactory menuItemFlyweights) {
         this.mealRepository = mealRepository;
         this.menuItemRepository = menuItemRepository;
         this.selectionRepository = selectionRepository;
+        this.menuItemFlyweights = menuItemFlyweights;
     }
 
     @Transactional
@@ -44,7 +48,7 @@ public class MealService {
         }
         Meal meal = new Meal(request.mealDate(), request.type(), request.price(), request.cutoffTime());
         meal.setMenuItems(loadMenuItems(request.menuItemIds()));
-        return MealResponse.from(mealRepository.save(meal));
+        return toResponse(mealRepository.save(meal));
     }
 
     @Transactional(readOnly = true)
@@ -64,13 +68,13 @@ public class MealService {
         }
         return meals.stream()
                 .sorted(Comparator.comparing(Meal::getMealDate).thenComparing(Meal::getType))
-                .map(MealResponse::from)
+                .map(this::toResponse)
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public MealResponse findById(Long id) {
-        return MealResponse.from(getEntity(id));
+        return toResponse(getEntity(id));
     }
 
     @Transactional
@@ -90,7 +94,7 @@ public class MealService {
         meal.setPrice(request.price());
         meal.setCutoffTime(request.cutoffTime());
         meal.setMenuItems(loadMenuItems(request.menuItemIds()));
-        return MealResponse.from(meal);
+        return toResponse(meal);
     }
 
     @Transactional
@@ -101,6 +105,10 @@ public class MealService {
                     "Meal already has selections and cannot be deleted");
         }
         mealRepository.delete(meal);
+    }
+
+    private MealResponse toResponse(Meal meal) {
+        return MealResponse.from(meal, menuItemFlyweights);
     }
 
     private Meal getEntity(Long id) {
