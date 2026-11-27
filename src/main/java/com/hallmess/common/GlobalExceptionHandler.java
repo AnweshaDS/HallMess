@@ -1,5 +1,6 @@
 package com.hallmess.common;
 
+import com.hallmess.common.exception.BadRequestException;
 import com.hallmess.common.exception.ConflictException;
 import com.hallmess.common.exception.ResourceNotFoundException;
 import com.hallmess.common.exception.UnauthorizedException;
@@ -40,6 +41,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiError> handleNotFound(ResourceNotFoundException ex, HttpServletRequest request) {
         return build(HttpStatus.NOT_FOUND, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(BadRequestException.class)
+    public ResponseEntity<ApiError> handleBadRequest(BadRequestException ex, HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
     }
 
     @ExceptionHandler(ConflictException.class)
