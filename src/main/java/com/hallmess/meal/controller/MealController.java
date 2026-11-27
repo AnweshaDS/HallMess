@@ -16,12 +16,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
 
-// TODO(security, Member 1): writes (POST/PUT/DELETE) -> @PreAuthorize("hasRole('MANAGER')"); reads -> authenticated
 @RestController
 @RequestMapping("/api/meals")
 public class MealController {
@@ -32,6 +32,7 @@ public class MealController {
         this.mealService = mealService;
     }
 
+    @PreAuthorize("hasRole('MANAGER')")
     @PostMapping
     public ResponseEntity<MealResponse> create(@Valid @RequestBody MealRequest request) {
         MealResponse created = mealService.create(request);
