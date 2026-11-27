@@ -14,11 +14,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.net.URI;
 import java.util.List;
 
-// TODO(security, Member 1): writes (POST/PUT/DELETE) -> @PreAuthorize("hasRole('MANAGER')"); reads -> authenticated
 @RestController
 @RequestMapping("/api/menu-items")
 public class MenuItemController {
@@ -29,6 +29,7 @@ public class MenuItemController {
         this.menuItemService = menuItemService;
     }
 
+    @PreAuthorize("hasRole('MANAGER')")
     @PostMapping
     public ResponseEntity<MenuItemResponse> create(@Valid @RequestBody MenuItemRequest request) {
         MenuItemResponse created = menuItemService.create(request);

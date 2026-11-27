@@ -9,11 +9,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.time.YearMonth;
 
-// TODO(security, Member 1): MANAGER (and ADMIN) only
 @RestController
+@PreAuthorize("hasAnyRole('MANAGER', 'ADMIN')")
 @RequestMapping("/api/manager")
 public class ManagerReportController {
 
