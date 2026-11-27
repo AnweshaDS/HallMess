@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scan tokens - HallMess</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+</head>
+<body>
+  <header class="topbar">
+    <strong>HallMess</strong>
+    <nav>
+      <a href="/scan.html" class="active">Scan tokens</a>
+      <a href="#" id="logout">Log out</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <h1>Scan meal tokens</h1>
+    <p class="hint">Scan the QR code a resident or guest shows. Each token works only once.</p>
+
+    <button id="toggleCamera">Start camera</button>
+    <div id="status" class="message" role="status"></div>
+    <video id="video" class="preview hidden" playsinline muted></video>
+    <canvas id="canvas" class="hidden"></canvas>
+
+    <h2>Enter a code by hand</h2>
+    <div class="row">
+      <input type="text" id="manualCode" placeholder="Token code" autocomplete="off">
+      <button id="manualValidate" class="secondary">Validate</button>
+    </div>
+
+    <div id="result" class="hidden" role="alert"></div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script src="/js/api.js"></script>
+  <script>
+    (function () {
+      if (!getToken()) {
+        window.location.href = '/login.html';
+        return;
+      }
+
+      var OUTCOME_TITLES = {
+        VALID: 'Accepted',
+        ALREADY_USED: 'Already used',
+        REVOKED: 'Cancelled by the resident',
+        EXPIRED: 'Expired',
+        NOT_TODAY: 'Wrong day',
+        NOT_FOUND: 'Unknown code'
+      };
+
+      var toggleButton = document.getElementById('toggleCamera');
+      var statusBox = document.getElementById('status');
+      var video = document.getElementById('video');
+      var canvas = document.getElementById('canvas');
+      var manualInput = document.getElementById('manualCode');
+      var manualButton = document.getElementById('manualValidate');
+      var resultBox = document.getElementById('result');
+      var context = canvas.getContext('2d', { willReadFrequently: true });
+      var stream = null;
+      var scanning = false;
+      var busy = false;
+      var lastCode = '';
+      var lastTime = 0;
+
+      document.getElementById('logout').addEventListener('click', function (event) {
+        event.preventDefault();
+        logout();
+      });
+
+      if (!hasRole('ROLE_STAFF')) {
+        setStatus('This page is for dining staff. Please log in with a staff account.', 'error');
+        toggleButton.disabled = true;
+        manualButton.disabled = true;
+        return;
+      }
+
+      toggleButton.addEventListener('click', function () {
+        if (scanning) { stopCamera(); } else { startCamera(); }
+      });
+      manualButton.addEventListener('click', function () {
+        var code = manualInput.value.trim();
+        if (!code) {
+          setStatus('Please enter a code.', 'error');
+          return;
+        }
+        validate(code);
+      });
+      window.addEventListener('pagehide', stopCamera);
+
+      function setStatus(text, kind) {
+        statusBox.textContent = text;
+        statusBox.className = 'message' + (kind ? ' ' + kind : '');
+      }
+
+      async function startCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          setStatus('The camera is not available in this browser. Use manual entry.', 'error');
+          return;
+        }
+        if (typeof jsQR !== 'function') {
+          setStatus('The QR reader did not load. Check the connection or use manual entry.', 'error');
+          return;
+        }
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+          video.srcObject = stream;
+          video.classList.remove('hidden');
+          await video.play();
+          scanning = true;
+          toggleButton.textContent = 'Stop camera';
+          setStatus('Point the camera at a QR code.', '');
+          requestAnimationFrame(tick);
+        } catch (e) {
+          setStatus('Could not open the camera: ' + e.message, 'error');
+        }
+      }
+
+      function stopCamera() {
+        scanning = false;
+        if (stream) {
+          stream.getTracks().forEach(function (track) { track.stop(); });
+          stream = null;
+        }
+        video.classList.add('hidden');
+        toggleButton.textContent = 'Start camera';
+      }
+
+      function tick() {
+        if (!scanning) { return; }
+        if (video.readyState === video.HAVE_ENOUGH_DATA && !busy) {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+          var image = context.getImageData(0, 0, canvas.width, canvas.height);
+          var found = jsQR(image.data, image.width, image.height);
+          if (found && found.data) {
+            var now = Date.now();
+            // ignore the same code for 5 seconds so one scan is not sent twice
+            if (found.data !== lastCode || now - lastTime > 5000) {
+              lastCode = found.data;
+              lastTime = now;
+              validate(found.data);
+            }
+          }
+        }
+        requestAnimationFrame(tick);
+      }
+
+      function make(tag, text) {
+        var node = document.createElement(tag);
+        node.textContent = text;
+        return node;
+      }
+
+      function showResult(result) {
+        var ok = result.outcome === 'VALID';
+        resultBox.className = 'result ' + (ok ? 'ok' : 'bad');
+        resultBox.textContent = '';
+        resultBox.appendChild(make('h2', OUTCOME_TITLES[result.outcome] || result.outcome));
+        if (result.message) {
+          resultBox.appendChild(make('p', result.message));
+        }
+        if (ok) {
+          resultBox.appendChild(make('p', result.tokenType === 'GUEST' ? 'Guest meal' : 'Resident meal'));
+          resultBox.appendChild(make('p', result.mealType + ' on ' + result.mealDate));
+          if (result.guestName) {
+            resultBox.appendChild(make('p', 'Guest: ' + result.guestName));
+          }
+          if (result.residentId !== null && result.residentId !== undefined) {
+            resultBox.appendChild(make('p', 'Resident id: ' + result.residentId));
+          }
+        }
+      }
+
+      function showError(message) {
+        resultBox.className = 'result bad';
+        resultBox.textContent = '';
+        resultBox.appendChild(make('h2', 'Could not check the token'));
+        resultBox.appendChild(make('p', message));
+      }
+
+      async function validate(code) {
+        busy = true;
+        try {
+          var result = await apiFetch('/api/staff/tokens/validate', {
+            method: 'POST',
+            body: { code: code }
+          });
+          showResult(result);
+          manualInput.value = '';
+        } catch (e) {
+          showError(e.message);
+        } finally {
+          busy = false;
+        }
+      }
+    })();
+  </script>
+</body>
+</html>

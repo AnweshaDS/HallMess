@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guest tokens - HallMess</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+</head>
+<body>
+  <header class="topbar">
+    <strong>HallMess</strong>
+    <nav>
+      <a href="/token.html">My tokens</a>
+      <a href="/guest.html" class="active">Guest tokens</a>
+      <a href="#" id="logout">Log out</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <h1>Guest tokens</h1>
+    <p class="hint">Buy a token for a guest before the meal cutoff. The guest meal is added to your monthly bill once it is scanned.</p>
+
+    <div class="row">
+      <label for="date">Meal date</label>
+      <input type="date" id="date">
+      <button id="showMeals" class="secondary">Show meals</button>
+    </div>
+
+    <div class="field">
+      <label for="meal">Meal</label>
+      <select id="meal"></select>
+    </div>
+    <div class="field">
+      <label for="guestName">Guest name</label>
+      <input type="text" id="guestName" maxlength="100" autocomplete="off">
+    </div>
+    <button id="buy" disabled>Buy guest token</button>
+
+    <div id="message" class="message" role="status"></div>
+
+    <h2>My guest tokens</h2>
+    <div id="list" class="cards"></div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    (function () {
+      if (!getToken()) {
+        window.location.href = '/login.html';
+        return;
+      }
+
+      var STATUS_LABELS = { ISSUED: 'Ready to use', USED: 'Used', REVOKED: 'Cancelled', EXPIRED: 'Expired' };
+      var dateInput = document.getElementById('date');
+      var mealSelect = document.getElementById('meal');
+      var guestInput = document.getElementById('guestName');
+      var buyButton = document.getElementById('buy');
+      var showMealsButton = document.getElementById('showMeals');
+      var messageBox = document.getElementById('message');
+      var list = document.getElementById('list');
+      var objectUrls = [];
+
+      document.getElementById('logout').addEventListener('click', function (event) {
+        event.preventDefault();
+        logout();
+      });
+
+      if (!hasRole('ROLE_RESIDENT')) {
+        showMessage('This page is for residents. Please log in with a resident account.', 'error');
+        showMealsButton.disabled = true;
+        return;
+      }
+
+      dateInput.value = todayString();
+      showMealsButton.addEventListener('click', loadMeals);
+      buyButton.addEventListener('click', buyToken);
+      window.addEventListener('pagehide', releaseImages);
+      loadMeals();
+      loadGuestTokens();
+
+      function showMessage(text, kind) {
+        messageBox.textContent = text;
+        messageBox.className = 'message' + (kind ? ' ' + kind : '');
+      }
+
+      function todayString() {
+        var d = new Date();
+        var month = String(d.getMonth() + 1).padStart(2, '0');
+        var day = String(d.getDate()).padStart(2, '0');
+        return d.getFullYear() + '-' + month + '-' + day;
+      }
+
+      function formatTime(value) {
+        return String(value).replace('T', ' ').slice(0, 16);
+      }
+
+      function make(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) { node.className = className; }
+        if (text !== undefined) { node.textContent = text; }
+        return node;
+      }
+
+      function releaseImages() {
+        objectUrls.forEach(function (url) { URL.revokeObjectURL(url); });
+        objectUrls = [];
+      }
+
+      async function loadMeals() {
+        mealSelect.textContent = '';
+        buyButton.disabled = true;
+        try {
+          var meals = await apiFetch('/api/meals?date=' + encodeURIComponent(dateInput.value));
+          var now = new Date();
+          var open = (meals || []).filter(function (meal) {
+            return meal.status === 'OPEN' && new Date(meal.cutoffTime) > now;
+          });
+          if (open.length === 0) {
+            showMessage('No meals are open for guest tokens on this date.', '');
+            return;
+          }
+          open.forEach(function (meal) {
+            var option = document.createElement('option');
+            option.value = meal.id;
+            option.textContent = meal.type + ' - price ' + meal.price + ' - order before ' + formatTime(meal.cutoffTime);
+            mealSelect.appendChild(option);
+          });
+          buyButton.disabled = false;
+          showMessage('', '');
+        } catch (e) {
+          showMessage(e.message, 'error');
+        }
+      }
+
+      async function buyToken() {
+        var guestName = guestInput.value.trim();
+        if (!mealSelect.value) {
+          showMessage('Please choose a meal.', 'error');
+          return;
+        }
+        if (!guestName) {
+          showMessage('Please enter the guest name.', 'error');
+          return;
+        }
+        buyButton.disabled = true;
+        try {
+          var created = await apiFetch('/api/guest-tokens', {
+            method: 'POST',
+            body: { mealId: Number(mealSelect.value), guestName: guestName }
+          });
+          guestInput.value = '';
+          showMessage('Guest token created for ' + created.guestName + '.', 'ok');
+          await loadGuestTokens();
+        } catch (e) {
+          showMessage(e.message, 'error');
+        } finally {
+          buyButton.disabled = mealSelect.options.length === 0;
+        }
+      }
+
+      async function showQr(token, holder, button) {
+        button.disabled = true;
+        try {
+          var response = await apiFetch('/api/guest-tokens/' + token.id + '/qr', { raw: true });
+          var blob = await response.blob();
+          var url = URL.createObjectURL(blob);
+          objectUrls.push(url);
+          var img = document.createElement('img');
+          img.className = 'qr';
+          img.alt = 'QR code for guest ' + token.guestName;
+          img.src = url;
+          holder.textContent = '';
+          holder.appendChild(img);
+        } catch (e) {
+          holder.textContent = e.message;
+          button.disabled = false;
+        }
+      }
+
+      function renderGuestToken(token) {
+        var card = make('div', 'card');
+        card.appendChild(make('h3', '', token.guestName));
+        card.appendChild(make('p', 'meta', token.mealType + ' on ' + token.mealDate + ' - price ' + token.price));
+
+        var meta = make('p', 'meta');
+        meta.appendChild(make('span', 'badge ' + token.status, STATUS_LABELS[token.status] || token.status));
+        card.appendChild(meta);
+
+        if (token.status === 'ISSUED') {
+          var holder = make('div');
+          var button = make('button', '', 'Show QR code');
+          button.addEventListener('click', function () { showQr(token, holder, button); });
+          card.appendChild(button);
+          card.appendChild(holder);
+        }
+        list.appendChild(card);
+      }
+
+      async function loadGuestTokens() {
+        releaseImages();
+        list.textContent = '';
+        try {
+          var tokens = await apiFetch('/api/guest-tokens/me');
+          if (!tokens || tokens.length === 0) {
+            list.appendChild(make('p', 'hint', 'You have not bought any guest tokens yet.'));
+            return;
+          }
+          tokens.forEach(renderGuestToken);
+        } catch (e) {
+          showMessage(e.message, 'error');
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
