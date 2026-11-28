@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>My meals - HallMess</title>
+    <link rel="stylesheet" href="/css/tokens.css">
+    <link rel="stylesheet" href="/css/meals.css">
+</head>
+<body>
+<header class="topbar">
+    <strong>HallMess</strong>
+    <nav>
+        <a href="/meals.html" class="active">My meals</a>
+        <a href="/token.html">My tokens</a>
+        <a href="/guest.html">Guest tokens</a>
+        <a href="#" id="logout">Log out</a>
+    </nav>
+</header>
+
+<main class="container">
+    <h1>My meals</h1>
+    <p class="hint">Choose the meals you will eat before each cutoff. You get a QR token for every meal you opt in to.</p>
+    <div id="message" class="message" role="status"></div>
+    <div id="meals" class="cards"></div>
+
+    <h2>Meal-off periods</h2>
+    <p class="hint">Going home? Add the dates you will be away. Open meals in that period are cancelled for you.</p>
+    <div class="form-grid">
+        <div class="field">
+            <label for="offStart">From</label>
+            <input type="date" id="offStart">
+        </div>
+        <div class="field">
+            <label for="offEnd">To</label>
+            <input type="date" id="offEnd">
+        </div>
+        <div class="field">
+            <label for="offReason">Reason (optional)</label>
+            <input type="text" id="offReason" maxlength="255" autocomplete="off">
+        </div>
+    </div>
+    <button id="addOff">Add meal-off period</button>
+    <div id="offList" class="cards"></div>
+</main>
+
+<script src="/js/api.js"></script>
+<script>
+    (function () {
+        if (!getToken()) {
+            window.location.href = '/login.html';
+            return;
+        }
+
+        var SELECTION_LABELS = { OPTED_IN: 'Opted in', OPTED_OUT: 'Opted out' };
+        var mealsBox = document.getElementById('meals');
+        var offList = document.getElementById('offList');
+        var messageBox = document.getElementById('message');
+        var offStart = document.getElementById('offStart');
+        var offEnd = document.getElementById('offEnd');
+        var offReason = document.getElementById('offReason');
+        var addOffButton = document.getElementById('addOff');
+
+        document.getElementById('logout').addEventListener('click', function (event) {
+            event.preventDefault();
+            logout();
+        });
+
+        if (!hasRole('ROLE_RESIDENT')) {
+            showMessage('This page is for residents. Please log in with a resident account.', 'error');
+            addOffButton.disabled = true;
+            return;
+        }
+
+        offStart.value = dateString(0);
+        offEnd.value = dateString(0);
+        addOffButton.addEventListener('click', addMealOff);
+        loadMeals();
+        loadMealOff();
+
+        function showMessage(text, kind) {
+            messageBox.textContent = text;
+            messageBox.className = 'message' + (kind ? ' ' + kind : '');
+        }
+
+        function dateString(offsetDays) {
+            var d = new Date();
+            d.setDate(d.getDate() + offsetDays);
+            var month = String(d.getMonth() + 1).padStart(2, '0');
+            var day = String(d.getDate()).padStart(2, '0');
+            return d.getFullYear() + '-' + month + '-' + day;
+        }
+
+        function formatTime(value) {
+            return String(value).replace('T', ' ').slice(0, 16);
+        }
+
+        function make(tag, className, text) {
+            var node = document.createElement(tag);
+            if (className) { node.className = className; }
+            if (text !== undefined) { node.textContent = text; }
+            return node;
+        }
+
+        async function loadMeals() {
+            mealsBox.textContent = '';
+            try {
+                var results = await Promise.all([
+                    apiFetch('/api/meals?from=' + dateString(0) + '&to=' + dateString(14)),
+                    apiFetch('/api/selections/me')
+                ]);
+                var meals = results[0] || [];
+                var byMeal = {};
+                (results[1] || []).forEach(function (selection) { byMeal[selection.mealId] = selection; });
+                if (meals.length === 0) {
+                    mealsBox.appendChild(make('p', 'hint', 'No meals are published for the next 14 days yet.'));
+                    return;
+                }
+                meals.forEach(function (meal) { renderMeal(meal, byMeal[meal.id]); });
+            } catch (e) {
+                showMessage(e.message, 'error');
+            }
+        }
+
+        function renderMeal(meal, selection) {
+            var open = meal.status === 'OPEN' && new Date(meal.cutoffTime) > new Date();
+            var card = make('div', 'card');
+            card.appendChild(make('h3', '', meal.mealDate + ' - ' + meal.type));
+
+            var items = (meal.menuItems || []).map(function (item) { return item.name; }).join(', ');
+            card.appendChild(make('p', 'meta', items || 'Menu not set'));
+            card.appendChild(make('p', 'meta', 'Price ' + meal.price + ' - choose before ' + formatTime(meal.cutoffTime)));
+
+            var status = make('p', 'meta');
+            var label = selection ? SELECTION_LABELS[selection.status] : 'No choice yet';
+            status.appendChild(make('span', 'badge ' + (selection ? selection.status : ''), label));
+            card.appendChild(status);
+
+            if (open) {
+                var actions = make('div', 'actions');
+                var optIn = make('button', '', 'Opt in');
+                optIn.disabled = !!selection && selection.status === 'OPTED_IN';
+                optIn.addEventListener('click', function () { choose(meal, 'OPTED_IN'); });
+                var optOut = make('button', 'secondary', 'Opt out');
+                optOut.disabled = !!selection && selection.status === 'OPTED_OUT';
+                optOut.addEventListener('click', function () { choose(meal, 'OPTED_OUT'); });
+                actions.appendChild(optIn);
+                actions.appendChild(optOut);
+                card.appendChild(actions);
+            } else {
+                card.appendChild(make('p', 'hint', 'Choices for this meal are closed.'));
+            }
+            mealsBox.appendChild(card);
+        }
+
+        async function choose(meal, status) {
+            try {
+                await apiFetch('/api/meals/' + meal.id + '/selection', {
+                    method: 'PUT',
+                    body: { status: status }
+                });
+                showMessage((status === 'OPTED_IN' ? 'You are opted in for ' : 'You opted out of ')
+                    + meal.type + ' on ' + meal.mealDate + '.', 'ok');
+                await loadMeals();
+            } catch (e) {
+                showMessage(e.message, 'error');
+            }
+        }
+
+        async function loadMealOff() {
+            offList.textContent = '';
+            try {
+                var periods = await apiFetch('/api/meal-off');
+                if (!periods || periods.length === 0) {
+                    offList.appendChild(make('p', 'hint', 'You have no meal-off periods.'));
+                    return;
+                }
+                periods.forEach(renderPeriod);
+            } catch (e) {
+                showMessage(e.message, 'error');
+            }
+        }
+
+        function renderPeriod(period) {
+            var card = make('div', 'card');
+            card.appendChild(make('h3', '', period.startDate + ' to ' + period.endDate));
+            if (period.reason) {
+                card.appendChild(make('p', 'meta', period.reason));
+            }
+            var remove = make('button', 'danger', 'Delete');
+            remove.addEventListener('click', function () { removePeriod(period); });
+            card.appendChild(remove);
+            offList.appendChild(card);
+        }
+
+        async function addMealOff() {
+            if (!offStart.value || !offEnd.value) {
+                showMessage('Please choose both dates.', 'error');
+                return;
+            }
+            addOffButton.disabled = true;
+            try {
+                await apiFetch('/api/meal-off', {
+                    method: 'POST',
+                    body: {
+                        startDate: offStart.value,
+                        endDate: offEnd.value,
+                        reason: offReason.value.trim() || null
+                    }
+                });
+                offReason.value = '';
+                showMessage('Meal-off period added. Open meals in that period were cancelled.', 'ok');
+                await Promise.all([loadMealOff(), loadMeals()]);
+            } catch (e) {
+                showMessage(e.message, 'error');
+            } finally {
+                addOffButton.disabled = false;
+            }
+        }
+
+        async function removePeriod(period) {
+            if (!window.confirm('Delete the meal-off period ' + period.startDate + ' to ' + period.endDate + '?')) {
+                return;
+            }
+            try {
+                await apiFetch('/api/meal-off/' + period.id, { method: 'DELETE' });
+                showMessage('Meal-off period deleted.', 'ok');
+                await loadMealOff();
+            } catch (e) {
+                showMessage(e.message, 'error');
+            }
+        }
+    })();
+</script>
+</body>
+</html>
