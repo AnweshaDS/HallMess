@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Dashboard - HallMess</title>
+    <link rel="stylesheet" href="/css/tokens.css">
+    <link rel="stylesheet" href="/css/meals.css">
+</head>
+<body>
+<header class="topbar">
+    <strong>HallMess</strong>
+    <nav>
+        <a href="/menu-admin.html">Menu and meals</a>
+        <a href="/dashboard.html" class="active">Dashboard</a>
+        <a href="#" id="logout">Log out</a>
+    </nav>
+</header>
+
+<main class="container wide">
+    <h1>Manager dashboard</h1>
+    <div id="message" class="message" role="status"></div>
+
+    <h2>Expected meal counts</h2>
+    <p class="hint">Opted-in residents are the number to cook for. Scanned is how many have already been served.</p>
+    <div class="row">
+        <label for="countDate">Date</label>
+        <input type="date" id="countDate">
+        <button id="showCounts" class="secondary">Show counts</button>
+    </div>
+    <div class="table-wrap">
+        <table class="data">
+            <thead><tr><th>Date</th><th>Meal</th><th>Status</th><th>Opted in</th><th>Opted out</th><th>Scanned</th></tr></thead>
+            <tbody id="countsBody"></tbody>
+        </table>
+    </div>
+
+    <h2>Food waste report</h2>
+    <p class="hint">Waste is opted in minus scanned. Only meals before today are counted.</p>
+    <div class="row">
+        <label for="month">Month</label>
+        <input type="month" id="month">
+        <button id="showWaste" class="secondary">Show report</button>
+        <button id="downloadCsv">Download CSV</button>
+        <button id="downloadPdf">Download PDF</button>
+    </div>
+    <div class="table-wrap">
+        <table class="data">
+            <thead><tr><th>Date</th><th>Meal</th><th>Opted in</th><th>Scanned</th><th>Wasted</th></tr></thead>
+            <tbody id="wasteBody"></tbody>
+        </table>
+    </div>
+</main>
+
+<script src="/js/api.js"></script>
+<script>
+    (function () {
+        if (!getToken()) {
+            window.location.href = '/login.html';
+            return;
+        }
+
+        var messageBox = document.getElementById('message');
+        var countDate = document.getElementById('countDate');
+        var showCountsButton = document.getElementById('showCounts');
+        var countsBody = document.getElementById('countsBody');
+        var monthInput = document.getElementById('month');
+        var showWasteButton = document.getElementById('showWaste');
+        var csvButton = document.getElementById('downloadCsv');
+        var pdfButton = document.getElementById('downloadPdf');
+        var wasteBody = document.getElementById('wasteBody');
+
+        document.getElementById('logout').addEventListener('click', function (event) {
+            event.preventDefault();
+            logout();
+        });
+
+        if (!hasRole('ROLE_MANAGER') && !hasRole('ROLE_ADMIN')) {
+            showMessage('This page is for managers. Please log in with a manager account.', 'error');
+            [showCountsButton, showWasteButton, csvButton, pdfButton].forEach(function (b) { b.disabled = true; });
+            return;
+        }
+
+        countDate.value = todayString();
+        monthInput.value = todayString().slice(0, 7);
+        showCountsButton.addEventListener('click', loadCounts);
+        showWasteButton.addEventListener('click', loadWaste);
+        csvButton.addEventListener('click', function () { download('csv'); });
+        pdfButton.addEventListener('click', function () { download('pdf'); });
+        loadCounts();
+        loadWaste();
+
+        function showMessage(text, kind) {
+            messageBox.textContent = text;
+            messageBox.className = 'message' + (kind ? ' ' + kind : '');
+        }
+
+        function todayString() {
+            var d = new Date();
+            var month = String(d.getMonth() + 1).padStart(2, '0');
+            var day = String(d.getDate()).padStart(2, '0');
+            return d.getFullYear() + '-' + month + '-' + day;
+        }
+
+        function make(tag, className, text) {
+            var node = document.createElement(tag);
+            if (className) { node.className = className; }
+            if (text !== undefined) { node.textContent = text; }
+            return node;
+        }
+
+        function addCell(row, text) {
+            var cell = document.createElement('td');
+            cell.textContent = text;
+            row.appendChild(cell);
+            return cell;
+        }
+
+        function addEmptyRow(body, text, columns) {
+            var row = document.createElement('tr');
+            var cell = addCell(row, text);
+            cell.colSpan = columns;
+            body.appendChild(row);
+        }
+
+        async function loadCounts() {
+            countsBody.textContent = '';
+            if (!countDate.value) {
+                showMessage('Please choose a date.', 'error');
+                return;
+            }
+            try {
+                var meals = (await apiFetch('/api/meals?date=' + encodeURIComponent(countDate.value))) || [];
+                if (meals.length === 0) {
+                    addEmptyRow(countsBody, 'No meals on this date.', 6);
+                    return;
+                }
+                var counts = await Promise.all(meals.map(function (meal) {
+                    return apiFetch('/api/manager/meals/' + meal.id + '/counts');
+                }));
+                counts.forEach(function (count) {
+                    var row = document.createElement('tr');
+                    addCell(row, count.mealDate);
+                    addCell(row, count.type);
+                    var statusCell = document.createElement('td');
+                    statusCell.appendChild(make('span', 'badge ' + count.status, count.status));
+                    row.appendChild(statusCell);
+                    addCell(row, String(count.optedIn));
+                    addCell(row, String(count.optedOut));
+                    addCell(row, String(count.scanned));
+                    countsBody.appendChild(row);
+                });
+            } catch (e) {
+                showMessage(e.message, 'error');
+            }
+        }
+
+        async function loadWaste() {
+            wasteBody.textContent = '';
+            if (!monthInput.value) {
+                showMessage('Please choose a month.', 'error');
+                return;
+            }
+            try {
+                var report = await apiFetch('/api/manager/reports/waste?month=' + encodeURIComponent(monthInput.value));
+                if (!report.rows || report.rows.length === 0) {
+                    addEmptyRow(wasteBody, 'No past meals in this month yet.', 5);
+                    return;
+                }
+                report.rows.forEach(function (rowData) {
+                    var row = document.createElement('tr');
+                    addCell(row, rowData.mealDate);
+                    addCell(row, rowData.type);
+                    addCell(row, String(rowData.optedIn));
+                    addCell(row, String(rowData.scanned));
+                    addCell(row, String(rowData.wasted));
+                    wasteBody.appendChild(row);
+                });
+                var total = document.createElement('tr');
+                total.className = 'total';
+                addCell(total, 'Total');
+                addCell(total, '');
+                addCell(total, String(report.totalOptedIn));
+                addCell(total, String(report.totalScanned));
+                addCell(total, String(report.totalWasted));
+                wasteBody.appendChild(total);
+            } catch (e) {
+                showMessage(e.message, 'error');
+            }
+        }
+
+        async function download(format) {
+            if (!monthInput.value) {
+                showMessage('Please choose a month.', 'error');
+                return;
+            }
+            try {
+                var response = await apiFetch('/api/manager/reports/waste/export?month='
+                    + encodeURIComponent(monthInput.value) + '&format=' + format, { raw: true });
+                var blob = await response.blob();
+                var url = URL.createObjectURL(blob);
+                var link = document.createElement('a');
+                link.href = url;
+                link.download = 'waste-report-' + monthInput.value + '.' + format;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+                showMessage('Download started.', 'ok');
+            } catch (e) {
+                showMessage(e.message, 'error');
+            }
+        }
+    })();
+</script>
+</body>
+</html>
