@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Menu and meals - HallMess</title>
+    <link rel="stylesheet" href="/css/tokens.css">
+    <link rel="stylesheet" href="/css/meals.css">
+</head>
+<body>
+<header class="topbar">
+    <strong>HallMess</strong>
+    <nav>
+        <a href="/menu-admin.html" class="active">Menu and meals</a>
+        <a href="/dashboard.html">Dashboard</a>
+        <a href="#" id="logout">Log out</a>
+    </nav>
+</header>
+
+<main class="container wide">
+    <h1>Menu and meals</h1>
+    <div id="message" class="message" role="status"></div>
+
+    <h2>Menu items</h2>
+    <div class="form-grid">
+        <div class="field">
+            <label for="itemName">Name</label>
+            <input type="text" id="itemName" maxlength="120" autocomplete="off">
+        </div>
+        <div class="field">
+            <label for="itemCategory">Category</label>
+            <input type="text" id="itemCategory" maxlength="60" autocomplete="off" placeholder="Main, Staple, Dessert">
+        </div>
+        <div class="field">
+            <label for="itemDescription">Description (optional)</label>
+            <input type="text" id="itemDescription" maxlength="500" autocomplete="off">
+        </div>
+    </div>
+    <div class="actions">
+        <button id="saveItem">Add item</button>
+        <button id="cancelItem" class="secondary hidden">Cancel edit</button>
+    </div>
+    <div class="table-wrap">
+        <table class="data">
+            <thead><tr><th>Name</th><th>Category</th><th>Description</th><th></th></tr></thead>
+            <tbody id="itemsBody"></tbody>
+        </table>
+    </div>
+
+    <h2>Meals</h2>
+    <div class="form-grid">
+        <div class="field">
+            <label for="mealDate">Date</label>
+            <input type="date" id="mealDate">
+        </div>
+        <div class="field">
+            <label for="mealType">Meal</label>
+            <select id="mealType">
+                <option value="BREAKFAST">BREAKFAST</option>
+                <option value="LUNCH">LUNCH</option>
+                <option value="DINNER">DINNER</option>
+            </select>
+        </div>
+        <div class="field">
+            <label for="mealPrice">Price</label>
+            <input type="number" id="mealPrice" min="0.01" step="0.01">
+        </div>
+        <div class="field">
+            <label for="mealCutoff">Opt-in cutoff</label>
+            <input type="datetime-local" id="mealCutoff">
+        </div>
+    </div>
+    <div class="field">
+        <label>Menu items for this meal</label>
+        <div id="itemChecks" class="checks"></div>
+    </div>
+    <div class="actions">
+        <button id="saveMeal">Add meal</button>
+        <button id="cancelMeal" class="secondary hidden">Cancel edit</button>
+    </div>
+    <p class="hint">Showing meals for the next 30 days. Only open meals can be edited. A meal that already has selections cannot be deleted.</p>
+    <div class="table-wrap">
+        <table class="data">
+            <thead><tr><th>Date</th><th>Meal</th><th>Price</th><th>Cutoff</th><th>Items</th><th>Status</th><th></th></tr></thead>
+            <tbody id="mealsBody"></tbody>
+        </table>
+    </div>
+</main>
+
+<script src="/js/api.js"></script>
+<script>
+    (function () {
+        if (!getToken()) {
+            window.location.href = '/login.html';
+            return;
+        }
+
+        var messageBox = document.getElementById('message');
+        var itemName = document.getElementById('itemName');
+        var itemCategory = document.getElementById('itemCategory');
+        var itemDescription = document.getElementById('itemDescription');
+        var saveItemButton = document.getElementById('saveItem');
+        var cancelItemButton = document.getElementById('cancelItem');
+        var itemsBody = document.getElementById('itemsBody');
+        var mealDate = document.getElementById('mealDate');
+        var mealType = document.getElementById('mealType');
+        var mealPrice = document.getElementById('mealPrice');
+        var mealCutoff = document.getElementById('mealCutoff');
+        var itemChecks = document.getElementById('itemChecks');
+        var saveMealButton = document.getElementById('saveMeal');
+        var cancelMealButton = document.getElementById('cancelMeal');
+        var mealsBody = document.getElementById('mealsBody');
+        var allItems = [];
+        var editingItemId = null;
+        var editingMealId = null;
+
+        document.getElementById('logout').addEventListener('click', function (event) {
+            event.preventDefault();
+            logout();
+        });
+
+        if (!hasRole('ROLE_MANAGER')) {
+            showMessage('This page is for managers. Please log in with a manager account.', 'error');
+            saveItemButton.disabled = true;
+            saveMealButton.disabled = true;
+            return;
+        }
+
+        saveItemButton.addEventListener('click', saveItem);
+        cancelItemButton.addEventListener('click', resetItemForm);
+        saveMealButton.addEventListener('click', saveMeal);
+        cancelMealButton.addEventListener('click', resetMealForm);
+        resetMealForm();
+        loadItems().then(loadMeals);
+
+        function showMessage(text, kind) {
+            messageBox.textContent = text;
+            messageBox.className = 'message' + (kind ? ' ' + kind : '');
+        }
+
+        function dateString(offsetDays) {
+            var d = new Date();
+            d.setDate(d.getDate() + offsetDays);
+            var month = String(d.getMonth() + 1).padStart(2, '0');
+            var day = String(d.getDate()).padStart(2, '0');
+            return d.getFullYear() + '-' + month + '-' + day;
+        }
+
+        function formatTime(value) {
+            return String(value).replace('T', ' ').slice(0, 16);
+        }
+
+        function make(tag, className, text) {
+            var node = document.createElement(tag);
+            if (className) { node.className = className; }
+            if (text !== undefined) { node.textContent = text; }
+            return node;
+        }
+
+        function addCell(row, text) {
+            var cell = document.createElement('td');
+            cell.textContent = text;
+            row.appendChild(cell);
+            return cell;
+        }
+
+        function addActionButton(cell, label, className, handler) {
+            var button = make('button', className, label);
+            button.addEventListener('click', handler);
+            cell.appendChild(button);
+        }
+
+        /* ---------- menu items ---------- */
+
+        async function loadItems() {
+            try {
+                allItems = (await apiFetch('/api/menu-items')) || [];
+                renderItems();
+                renderItemChecks(checkedItemIds());
+            } catch (e) {
+                showMessage(e.message, 'error');
+            }
+        }
+
+        function renderItems() {
+            itemsBody.textContent = '';
+            if (allItems.length === 0) {
+                var empty = document.createElement('tr');
+                var cell = addCell(empty, 'No menu items yet.');
+                cell.colSpan = 4;
+                itemsBody.appendChild(empty);
+                return;
+            }
+            allItems.forEach(function (item) {
+                var row = document.createElement('tr');
+                addCell(row, item.name);
+                addCell(row, item.category);
+                addCell(row, item.description || '');
+                var actions = document.createElement('td');
+                addActionButton(actions, 'Edit', 'secondary', function () { startEditItem(item); });
+                addActionButton(actions, 'Delete', 'danger', function () { deleteItem(item); });
+                row.appendChild(actions);
+                itemsBody.appendChild(row);
+            });
+        }
+
+        function startEditItem(item) {
+            editingItemId = item.id;
+            itemName.value = item.name;
+            itemCategory.value = item.category;
+            itemDescription.value = item.description || '';
+            saveItemButton.textContent = 'Save changes';
+            cancelItemButton.classList.remove('hidden');
+            itemName.focus();
+        }
+
+        function resetItemForm() {
+            editingItemId = null;
+            itemName.value = '';
+            itemCategory.value = '';
+            itemDescription.value = '';
+            saveItemButton.textContent = 'Add item';
+            cancelItemButton.classList.add('hidden');
+        }
+
+        async function saveItem() {
+            var name = itemName.value.trim();
+            var category = itemCategory.value.trim();
+            if (!name || !category) {
+                showMessage('Name and category are required.', 'error');
+                return;
+            }
+            var body = { name: name, category: category, description: itemDescription.value.trim() || null };
+            saveItemButton.disabled = true;
+            try {
+                if (editingItemId) {
+                    await apiFetch('/api/menu-items/' + editingItemId, { method: 'PUT', body: body });
+                    showMessage('Menu item updated.', 'ok');
+                } else {
+                    await apiFetch('/api/menu-items', { method: 'POST', body: body });
+                    showMessage('Menu item added.', 'ok');
+                }
+                resetItemForm();
+                await loadItems();
+                await loadMeals();
+            } catch (e) {
+                showMessage(e.message, 'error');
+            } finally {
+                saveItemButton.disabled = false;
+            }
+        }
+
+        async function deleteItem(item) {
+            if (!window.confirm('Delete the menu item "' + item.name + '"?')) {
+                return;
+            }
+            try {
+                await apiFetch('/api/menu-items/' + item.id, { method: 'DELETE' });
+                showMessage('Menu item deleted.', 'ok');
+                await loadItems();
+            } catch (e) {
+                showMessage(e.message, 'error');
+            }
+        }
+
+        /* ---------- meals ---------- */
+
+        function renderItemChecks(selectedIds) {
+            itemChecks.textContent = '';
+            if (allItems.length === 0) {
+                itemChecks.appendChild(make('span', 'hint', 'Add menu items first.'));
+                return;
+            }
+            allItems.forEach(function (item) {
+                var label = document.createElement('label');
+                var box = document.createElement('input');
+                box.type = 'checkbox';
+                box.value = item.id;
+                box.checked = selectedIds.indexOf(item.id) !== -1;
+                label.appendChild(box);
+                label.appendChild(document.createTextNode(item.name));
+                itemChecks.appendChild(label);
+            });
+        }
+
+        function checkedItemIds() {
+            var ids = [];
+            itemChecks.querySelectorAll('input[type=checkbox]').forEach(function (box) {
+                if (box.checked) { ids.push(Number(box.value)); }
+            });
+            return ids;
+        }
+
+        async function loadMeals() {
+            mealsBody.textContent = '';
+            try {
+                var meals = (await apiFetch('/api/meals?from=' + dateString(0) + '&to=' + dateString(30))) || [];
+                if (meals.length === 0) {
+                    var empty = document.createElement('tr');
+                    var cell = addCell(empty, 'No meals in the next 30 days.');
+                    cell.colSpan = 7;
+                    mealsBody.appendChild(empty);
+                    return;
+                }
+                meals.forEach(renderMealRow);
+            } catch (e) {
+                showMessage(e.message, 'error');
+            }
+        }
+
+        function renderMealRow(meal) {
+            var row = document.createElement('tr');
+            addCell(row, meal.mealDate);
+            addCell(row, meal.type);
+            addCell(row, String(meal.price));
+            addCell(row, formatTime(meal.cutoffTime));
+            addCell(row, (meal.menuItems || []).map(function (item) { return item.name; }).join(', '));
+            var statusCell = document.createElement('td');
+            statusCell.appendChild(make('span', 'badge ' + meal.status, meal.status));
+            row.appendChild(statusCell);
+
+            var actions = document.createElement('td');
+            if (meal.status === 'OPEN') {
+                addActionButton(actions, 'Edit', 'secondary', function () { startEditMeal(meal); });
+            }
+            addActionButton(actions, 'Delete', 'danger', function () { deleteMeal(meal); });
+            row.appendChild(actions);
+            mealsBody.appendChild(row);
+        }
+
+        function startEditMeal(meal) {
+            editingMealId = meal.id;
+            mealDate.value = meal.mealDate;
+            mealType.value = meal.type;
+            mealPrice.value = meal.price;
+            mealCutoff.value = String(meal.cutoffTime).slice(0, 16);
+            renderItemChecks((meal.menuItems || []).map(function (item) { return item.id; }));
+            saveMealButton.textContent = 'Save changes';
+            cancelMealButton.classList.remove('hidden');
+            mealDate.focus();
+        }
+
+        function resetMealForm() {
+            editingMealId = null;
+            mealDate.value = dateString(1);
+            mealType.value = 'LUNCH';
+            mealPrice.value = '';
+            mealCutoff.value = dateString(0) + 'T20:00';
+            renderItemChecks([]);
+            saveMealButton.textContent = 'Add meal';
+            cancelMealButton.classList.add('hidden');
+        }
+
+        async function saveMeal() {
+            var ids = checkedItemIds();
+            var price = Number(mealPrice.value);
+            if (!mealDate.value || !mealCutoff.value || !(price > 0)) {
+                showMessage('Date, price and cutoff are required.', 'error');
+                return;
+            }
+            if (ids.length === 0) {
+                showMessage('Choose at least one menu item.', 'error');
+                return;
+            }
+            var body = {
+                mealDate: mealDate.value,
+                type: mealType.value,
+                price: price,
+                cutoffTime: mealCutoff.value + ':00',
+                menuItemIds: ids
+            };
+            saveMealButton.disabled = true;
+            try {
+                if (editingMealId) {
+                    await apiFetch('/api/meals/' + editingMealId, { method: 'PUT', body: body });
+                    showMessage('Meal updated.', 'ok');
+                } else {
+                    await apiFetch('/api/meals', { method: 'POST', body: body });
+                    showMessage('Meal added.', 'ok');
+                }
+                resetMealForm();
+                await loadMeals();
+            } catch (e) {
+                showMessage(e.message, 'error');
+            } finally {
+                saveMealButton.disabled = false;
+            }
+        }
+
+        async function deleteMeal(meal) {
+            if (!window.confirm('Delete the ' + meal.type + ' meal on ' + meal.mealDate + '?')) {
+                return;
+            }
+            try {
+                await apiFetch('/api/meals/' + meal.id, { method: 'DELETE' });
+                showMessage('Meal deleted.', 'ok');
+                await loadMeals();
+            } catch (e) {
+                showMessage(e.message, 'error');
+            }
+        }
+    })();
+</script>
+</body>
+</html>
