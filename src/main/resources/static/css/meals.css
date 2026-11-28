@@ -1,0 +1,45 @@
+.container.wide { max-width: 960px; }
+
+.badge.OPTED_IN, .badge.OPEN { background: #e6f4ea; color: var(--ok); }
+.badge.OPTED_OUT, .badge.LOCKED { background: #fce8e6; color: var(--bad); }
+.badge.SERVED { background: #e8eaed; color: #3c4043; }
+
+button.danger { background: #ffffff; color: var(--bad); border-color: var(--bad); }
+
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+
+.form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 4px 12px;
+    margin: 12px 0;
+}
+
+.checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #ffffff;
+}
+.checks label { font-weight: normal; display: flex; align-items: center; gap: 6px; }
+.checks input { padding: 0; }
+
+.table-wrap { overflow-x: auto; margin: 8px 0; }
+table.data {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card);
+    border: 1px solid var(--border);
+}
+table.data th, table.data td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.92rem;
+    vertical-align: top;
+}
+table.data tr.total td { font-weight: 600; background: #f0f3f7; }
+table.data td button { margin: 0 4px 4px 0; padding: 4px 8px; font-size: 0.85rem; }
