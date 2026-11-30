@@ -6,7 +6,7 @@
  *   hallmess_token  the raw JWT (no "Bearer " prefix)
  *   hallmess_user   JSON of the logged-in user: {id, fullName, email, enabled, roles}
  *
- * Functions: apiFetch, saveSession, getToken, getUser, hasRole, logout
+ * Functions: apiFetch, saveSession, getToken, getUser, hasRole, homePageFor, logout
  */
 
 var HALLMESS_TOKEN_KEY = 'hallmess_token';
@@ -35,6 +35,21 @@ function getUser() {
 function hasRole(role) {
   var user = getUser();
   return !!(user && Array.isArray(user.roles) && user.roles.indexOf(role) !== -1);
+}
+
+/** The first page a logged-in user should see, by role. Returns null if the user has no role with a web page. */
+function homePageFor(user) {
+  var roles = user && Array.isArray(user.roles) ? user.roles : [];
+  if (roles.indexOf('ROLE_ADMIN') !== -1 || roles.indexOf('ROLE_MANAGER') !== -1) {
+    return '/dashboard.html';
+  }
+  if (roles.indexOf('ROLE_STAFF') !== -1) {
+    return '/scan.html';
+  }
+  if (roles.indexOf('ROLE_RESIDENT') !== -1) {
+    return '/token.html';
+  }
+  return null;
 }
 
 /** Call with the body returned by POST /api/auth/login to keep the user logged in. */
