@@ -113,7 +113,7 @@ public class BillGenerationService {
             bill.addItem(line.type(), line.description(), line.quantity(), line.unitAmount(), line.amount());
         }
         billRepository.save(bill);
-        meterRegistry.counter("bills_generated_total").increment();
+        meterRegistry.counter("bills.generated").increment();
         return Outcome.CREATED;
     }
 }
