@@ -29,4 +29,12 @@ public interface BillRepository extends JpaRepository<Bill, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select b from Bill b where b.id = :id")
     Optional<Bill> findByIdForUpdate(@Param("id") Long id);
+
+    /**
+     * Same lock, found by resident and month. Regeneration uses it so a bill cannot be recalculated
+     * at the moment it is being paid.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from Bill b where b.resident.id = :residentId and b.billingMonth = :billingMonth")
+    Optional<Bill> findForUpdate(@Param("residentId") Long residentId, @Param("billingMonth") LocalDate billingMonth);
 }
