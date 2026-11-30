@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HallMess</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+</head>
+<body>
+  <main class="container">
+    <h1>HallMess</h1>
+    <p class="hint">Opening your page...</p>
+    <noscript><p><a href="/login.html">Log in</a></p></noscript>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    // Logged in: go to the page for your role. Otherwise: the login page.
+    var homePage = getToken() ? homePageFor(getUser()) : null;
+    window.location.replace(homePage || '/login.html');
+  </script>
+</body>
+</html>
