@@ -130,6 +130,6 @@ class BillGenerationServiceTest {
                 .containsExactly(
                         org.assertj.core.api.Assertions.tuple(BillItemType.MEAL, 2),
                         org.assertj.core.api.Assertions.tuple(BillItemType.FIXED_CHARGE, 1));
-        assertThat(meterRegistry.counter("bills_generated_total").count()).isEqualTo(1.0);
+        assertThat(meterRegistry.counter("bills.generated").count()).isEqualTo(1.0);
     }
 }
