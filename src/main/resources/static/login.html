@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in - HallMess</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/auth.css">
+</head>
+<body>
+  <header class="topbar">
+    <strong>HallMess</strong>
+    <nav>
+      <a href="/login.html" class="active">Log in</a>
+      <a href="/register.html">Register</a>
+    </nav>
+  </header>
+
+  <main class="auth-wrap">
+    <div class="auth-card">
+      <h1>Log in</h1>
+      <p class="hint">Residents, dining staff and managers all log in here.</p>
+
+      <form id="loginForm" novalidate>
+        <div class="field">
+          <label for="email">Email</label>
+          <input type="email" id="email" name="email" autocomplete="username" inputmode="email" maxlength="150" required>
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input type="password" id="password" name="password" autocomplete="current-password" maxlength="72" required>
+        </div>
+        <div id="message" class="message" role="status" aria-live="polite"></div>
+        <button type="submit" id="submit">Log in</button>
+      </form>
+
+      <p class="auth-links">Don’t have an account? <a href="/register.html">Register as a resident</a></p>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    (function () {
+      var form = document.getElementById('loginForm');
+      var emailInput = document.getElementById('email');
+      var passwordInput = document.getElementById('password');
+      var submitButton = document.getElementById('submit');
+      var messageBox = document.getElementById('message');
+
+      function showMessage(text, kind) {
+        messageBox.textContent = text;
+        messageBox.className = 'message' + (kind ? ' ' + kind : '');
+      }
+
+      form.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        var email = emailInput.value.trim();
+        var password = passwordInput.value;
+        if (!email || !password) {
+          showMessage('Enter your email and password.', 'error');
+          return;
+        }
+
+        submitButton.disabled = true;
+        showMessage('Logging in...', '');
+        try {
+          var result = await apiFetch('/api/auth/login', {
+            method: 'POST',
+            body: { email: email, password: password }
+          });
+          saveSession(result);
+          var home = homePageFor(result.user);
+          if (!home) {
+            clearSession();
+            showMessage('This account has no role that can use the web pages.', 'error');
+            submitButton.disabled = false;
+            return;
+          }
+          window.location.href = home;
+        } catch (e) {
+          showMessage(e.message, 'error');
+          submitButton.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
