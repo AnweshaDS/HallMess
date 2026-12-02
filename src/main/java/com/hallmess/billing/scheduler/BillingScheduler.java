@@ -11,7 +11,11 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.YearMonth;
 
-/** Bills the month that just ended, at 02:00 on the 1st of every month (Asia/Dhaka unless app.timezone says otherwise). */
+/**
+ * Bills the month that just ended, at 02:00 on the 1st of every month (Asia/Dhaka unless app.timezone says
+ * otherwise). It regenerates, so a bill created earlier in the month (for example for a demo) gets its final
+ * numbers, including meals scanned after it was first generated. Paid bills are never changed.
+ */
 @Component
 @EnableScheduling
 public class BillingScheduler {
@@ -30,7 +34,7 @@ public class BillingScheduler {
     public void generatePreviousMonth() {
         YearMonth previous = YearMonth.now(clock).minusMonths(1);
         try {
-            GenerateBillsResponse result = billGenerationService.generateForMonth(previous);
+            GenerateBillsResponse result = billGenerationService.generateForMonth(previous, true);
             log.info("Scheduled billing for {} finished: {}", previous, result);
         } catch (RuntimeException e) {
             log.error("Scheduled billing for {} failed", previous, e);

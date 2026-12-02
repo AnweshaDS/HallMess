@@ -73,6 +73,19 @@ public class Bill {
         totalAmount = totalAmount.add(amount);
     }
 
+    /**
+     * Throws away every line so the bill can be calculated again, and records when that happened.
+     * A paid bill is final and can never be recalculated.
+     */
+    public void startRecalculation(LocalDateTime at) {
+        if (status == BillStatus.PAID) {
+            throw new IllegalStateException("A paid bill cannot be recalculated");
+        }
+        items.clear();
+        totalAmount = BigDecimal.ZERO.setScale(2);
+        generatedAt = at;
+    }
+
     public void markPaid() {
         this.status = BillStatus.PAID;
     }

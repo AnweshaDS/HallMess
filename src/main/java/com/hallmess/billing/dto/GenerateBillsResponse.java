@@ -1,8 +1,11 @@
 package com.hallmess.billing.dto;
 
 /**
- * generated: new bills created. alreadyExisting: residents who already had a bill for the month (left unchanged).
- * noCharges: residents with nothing to bill (no usage and no active fixed charge).
+ * What one generation run did, per resident.
+ * generated: new bills created. regenerated: unpaid bills recalculated (only with regenerate=true).
+ * skippedPaid: paid bills left untouched (only with regenerate=true). alreadyExisting: bills left untouched
+ * because regenerate was off. noCharges: nothing to bill (no usage and no active fixed charge).
  */
-public record GenerateBillsResponse(String month, int generated, int alreadyExisting, int noCharges) {
+public record GenerateBillsResponse(String month, boolean regenerate, int generated, int regenerated,
+                                    int skippedPaid, int alreadyExisting, int noCharges) {
 }

@@ -27,11 +27,16 @@ public class BillController {
         this.billService = billService;
     }
 
-    /** Generates the bills of every active resident for the month (YYYY-MM). Safe to call again. */
+    /**
+     * Generates the bills of every active resident for the month (YYYY-MM). Safe to call again.
+     * With regenerate=true, bills that are still unpaid are recalculated from the latest scans; paid bills
+     * are never changed.
+     */
     @PostMapping("/api/admin/bills/generate")
     @PreAuthorize("hasRole('ADMIN')")
-    public GenerateBillsResponse generate(@RequestParam @DateTimeFormat(pattern = "yyyy-MM") YearMonth month) {
-        return billGenerationService.generateForMonth(month);
+    public GenerateBillsResponse generate(@RequestParam @DateTimeFormat(pattern = "yyyy-MM") YearMonth month,
+                                          @RequestParam(defaultValue = "false") boolean regenerate) {
+        return billGenerationService.generateForMonth(month, regenerate);
     }
 
     @GetMapping("/api/bills/me")

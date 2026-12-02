@@ -32,9 +32,11 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -49,6 +51,7 @@ class BillGenerationServiceTest {
     private static final YearMonth OCTOBER = YearMonth.of(2026, 10);
     private static final LocalDate OCT_FIRST = LocalDate.of(2026, 10, 1);
     private static final LocalDate OCT_LAST = LocalDate.of(2026, 10, 31);
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 28, 10, 0);
 
     private ResidentRepository residentRepository;
     private BillRepository billRepository;
@@ -79,10 +82,25 @@ class BillGenerationServiceTest {
         when(residentRepository.findAll()).thenReturn(List.of(resident));
         when(residentRepository.getReferenceById(5L)).thenReturn(resident);
         when(billRepository.save(any(Bill.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(billRepository.findForUpdate(5L, OCT_FIRST)).thenReturn(Optional.empty());
         when(tokenUsageService.findUsedMeals(5L, OCT_FIRST, OCT_LAST)).thenReturn(List.of());
         when(tokenUsageService.findUsedGuestMeals(5L, OCT_FIRST, OCT_LAST)).thenReturn(List.of());
         when(fixedChargeRepository.findByActiveTrueOrderByIdAsc()).thenReturn(List.of());
         when(mealOffPeriodRepository.findByResidentId(5L)).thenReturn(List.of());
+    }
+
+    private UsedMealView lunch(int day) {
+        return new UsedMealView(LocalDate.of(2026, 10, day), MealType.LUNCH, new BigDecimal("60.00"));
+    }
+
+    private FixedCharge hallFee() {
+        return new FixedCharge("Hall fee", new BigDecimal("300.00"), FixedChargeType.MONTHLY_FLAT, true);
+    }
+
+    private Bill existingBill() {
+        Bill bill = new Bill(resident, OCT_FIRST, LocalDateTime.of(2026, 10, 15, 2, 0));
+        bill.addItem(BillItemType.FIXED_CHARGE, "Hall fee", 1, new BigDecimal("300.00"), new BigDecimal("300.00"));
+        return bill;
     }
 
     @Test
@@ -102,17 +120,16 @@ class BillGenerationServiceTest {
 
         assertThat(response.generated()).isZero();
         assertThat(response.alreadyExisting()).isEqualTo(1);
+        assertThat(response.regenerate()).isFalse();
         verify(billRepository, never()).save(any(Bill.class));
+        verify(billRepository, never()).findForUpdate(any(), any());
     }
 
     @Test
     void generateForMonth_savesBillWithItemsAndTotal_andCountsIt() {
         when(billRepository.existsByResidentIdAndBillingMonth(5L, OCT_FIRST)).thenReturn(false);
-        when(tokenUsageService.findUsedMeals(5L, OCT_FIRST, OCT_LAST)).thenReturn(List.of(
-                new UsedMealView(LocalDate.of(2026, 10, 3), MealType.LUNCH, new BigDecimal("60.00")),
-                new UsedMealView(LocalDate.of(2026, 10, 4), MealType.LUNCH, new BigDecimal("60.00"))));
-        when(fixedChargeRepository.findByActiveTrueOrderByIdAsc()).thenReturn(List.of(
-                new FixedCharge("Hall fee", new BigDecimal("300.00"), FixedChargeType.MONTHLY_FLAT, true)));
+        when(tokenUsageService.findUsedMeals(5L, OCT_FIRST, OCT_LAST)).thenReturn(List.of(lunch(3), lunch(4)));
+        when(fixedChargeRepository.findByActiveTrueOrderByIdAsc()).thenReturn(List.of(hallFee()));
 
         GenerateBillsResponse response = service.generateForMonth(OCTOBER);
 
@@ -124,12 +141,55 @@ class BillGenerationServiceTest {
         Bill bill = captor.getValue();
         assertThat(bill.getBillingMonth()).isEqualTo(OCT_FIRST);
         assertThat(bill.getStatus()).isEqualTo(BillStatus.GENERATED);
-        assertThat(bill.getGeneratedAt()).isEqualTo(LocalDateTime.of(2026, 11, 28, 10, 0));
+        assertThat(bill.getGeneratedAt()).isEqualTo(NOW);
         assertThat(bill.getTotalAmount()).isEqualByComparingTo("420.00");
         assertThat(bill.getItems()).extracting(item -> item.getType(), item -> item.getQuantity())
-                .containsExactly(
-                        org.assertj.core.api.Assertions.tuple(BillItemType.MEAL, 2),
-                        org.assertj.core.api.Assertions.tuple(BillItemType.FIXED_CHARGE, 1));
+                .containsExactly(tuple(BillItemType.MEAL, 2), tuple(BillItemType.FIXED_CHARGE, 1));
         assertThat(meterRegistry.counter("bills.generated").count()).isEqualTo(1.0);
+    }
+
+    @Test
+    void generateForMonth_regenerate_recalculatesAnUnpaidBillFromTheLatestScans() {
+        Bill bill = existingBill(); // total 300.00, written before the last meals were scanned
+        when(billRepository.findForUpdate(5L, OCT_FIRST)).thenReturn(Optional.of(bill));
+        when(tokenUsageService.findUsedMeals(5L, OCT_FIRST, OCT_LAST)).thenReturn(List.of(lunch(3), lunch(30)));
+        when(fixedChargeRepository.findByActiveTrueOrderByIdAsc()).thenReturn(List.of(hallFee()));
+
+        GenerateBillsResponse response = service.generateForMonth(OCTOBER, true);
+
+        assertThat(response.regenerated()).isEqualTo(1);
+        assertThat(response.generated()).isZero();
+        assertThat(response.skippedPaid()).isZero();
+        assertThat(bill.getTotalAmount()).isEqualByComparingTo("420.00");
+        assertThat(bill.getItems()).extracting(item -> item.getType(), item -> item.getQuantity())
+                .containsExactly(tuple(BillItemType.MEAL, 2), tuple(BillItemType.FIXED_CHARGE, 1));
+        assertThat(bill.getGeneratedAt()).isEqualTo(NOW);
+        verify(billRepository, never()).save(any(Bill.class));
+    }
+
+    @Test
+    void generateForMonth_regenerate_neverChangesAPaidBill() {
+        Bill bill = existingBill();
+        bill.markPaid();
+        when(billRepository.findForUpdate(5L, OCT_FIRST)).thenReturn(Optional.of(bill));
+
+        GenerateBillsResponse response = service.generateForMonth(OCTOBER, true);
+
+        assertThat(response.skippedPaid()).isEqualTo(1);
+        assertThat(response.regenerated()).isZero();
+        assertThat(bill.getTotalAmount()).isEqualByComparingTo("300.00");
+        assertThat(bill.getItems()).hasSize(1);
+        verify(tokenUsageService, never()).findUsedMeals(any(), any(), any());
+    }
+
+    @Test
+    void generateForMonth_regenerate_stillCreatesAMissingBill() {
+        when(tokenUsageService.findUsedMeals(5L, OCT_FIRST, OCT_LAST)).thenReturn(List.of(lunch(3)));
+
+        GenerateBillsResponse response = service.generateForMonth(OCTOBER, true);
+
+        assertThat(response.generated()).isEqualTo(1);
+        assertThat(response.regenerated()).isZero();
+        verify(billRepository).save(any(Bill.class));
     }
 }
