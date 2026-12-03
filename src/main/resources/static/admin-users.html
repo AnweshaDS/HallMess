@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Accounts - HallMess</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/bills.css">
+  <link rel="stylesheet" href="/css/admin.css">
+</head>
+<body>
+  <header class="topbar">
+    <strong>HallMess</strong>
+    <nav>
+      <a href="/admin-users.html" class="active">Accounts</a>
+      <a href="/dashboard.html">Dashboard</a>
+      <a href="#" id="logout">Log out</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <h1>Accounts</h1>
+    <div id="message" class="message" role="status"></div>
+
+    <div id="content">
+      <h2>Create a manager, staff or admin account</h2>
+      <p class="hint">Residents register themselves on the register page. Dining staff and managers get their accounts here.</p>
+      <form id="createForm" class="card" novalidate>
+        <div class="field">
+          <label for="fullName">Full name</label>
+          <input type="text" id="fullName" maxlength="100" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="email">Email</label>
+          <input type="email" id="email" maxlength="150" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="password">Password (8 characters or more)</label>
+          <input type="password" id="password" minlength="8" maxlength="72" autocomplete="new-password" required>
+        </div>
+        <div class="field">
+          <label for="role">Role</label>
+          <select id="role">
+            <option value="ROLE_STAFF">Dining staff (scans tokens)</option>
+            <option value="ROLE_MANAGER">Manager (menu, meals, reports)</option>
+            <option value="ROLE_ADMIN">Administrator (everything)</option>
+          </select>
+        </div>
+        <button type="submit" id="createButton">Create account</button>
+      </form>
+
+      <h2>All accounts <span id="count" class="count"></span></h2>
+      <div class="toolbar">
+        <input type="search" id="search" placeholder="Search by name or email" autocomplete="off">
+        <select id="filter">
+          <option value="">All roles</option>
+          <option value="ROLE_RESIDENT">Residents</option>
+          <option value="ROLE_STAFF">Dining staff</option>
+          <option value="ROLE_MANAGER">Managers</option>
+          <option value="ROLE_ADMIN">Administrators</option>
+        </select>
+      </div>
+      <div id="users" class="cards"></div>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    (function () {
+      if (!getToken()) {
+        window.location.href = '/login.html';
+        return;
+      }
+
+      var ROLE_LABELS = {
+        ROLE_RESIDENT: 'Resident', ROLE_STAFF: 'Dining staff', ROLE_MANAGER: 'Manager', ROLE_ADMIN: 'Administrator'
+      };
+      var STAFF_ROLES = ['ROLE_ADMIN', 'ROLE_MANAGER', 'ROLE_STAFF'];
+
+      var messageBox = document.getElementById('message');
+      var content = document.getElementById('content');
+      var usersBox = document.getElementById('users');
+      var countLabel = document.getElementById('count');
+      var searchInput = document.getElementById('search');
+      var filterSelect = document.getElementById('filter');
+      var createForm = document.getElementById('createForm');
+      var createButton = document.getElementById('createButton');
+      var me = getUser();
+      var users = [];
+
+      document.getElementById('logout').addEventListener('click', function (event) {
+        event.preventDefault();
+        logout();
+      });
+
+      if (!hasRole('ROLE_ADMIN')) {
+        content.classList.add('hidden');
+        showMessage('This page is for administrators. Please log in with an administrator account.', 'error');
+        return;
+      }
+
+      createForm.addEventListener('submit', createAccount);
+      searchInput.addEventListener('input', render);
+      filterSelect.addEventListener('change', render);
+      loadUsers();
+
+      function showMessage(text, kind) {
+        messageBox.textContent = text;
+        messageBox.className = 'message' + (kind ? ' ' + kind : '');
+      }
+
+      function make(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) { node.className = className; }
+        if (text !== undefined) { node.textContent = text; }
+        return node;
+      }
+
+      function isResident(user) { return user.roles.indexOf('ROLE_RESIDENT') !== -1; }
+      function isMe(user) { return me && me.id === user.id; }
+      function staffRoleOf(user) {
+        for (var i = 0; i < STAFF_ROLES.length; i++) {
+          if (user.roles.indexOf(STAFF_ROLES[i]) !== -1) { return STAFF_ROLES[i]; }
+        }
+        return null;
+      }
+
+      async function loadUsers() {
+        try {
+          users = await apiFetch('/api/admin/users');
+          render();
+        } catch (e) {
+          showMessage(e.message, 'error');
+        }
+      }
+
+      // Runs an action, reloads the list and reports the result.
+      async function run(action, successText) {
+        showMessage('Working...', '');
+        try {
+          await action();
+          await loadUsers();
+          showMessage(successText, 'ok');
+        } catch (e) {
+          showMessage(e.message, 'error');
+        }
+      }
+
+      async function createAccount(event) {
+        event.preventDefault();
+        var body = {
+          fullName: document.getElementById('fullName').value.trim(),
+          email: document.getElementById('email').value.trim(),
+          password: document.getElementById('password').value,
+          roles: [document.getElementById('role').value]
+        };
+        if (!body.fullName || !body.email || !body.password) {
+          showMessage('Fill in the name, email and password.', 'error');
+          return;
+        }
+        if (body.password.length < 8) {
+          showMessage('The password must have at least 8 characters.', 'error');
+          return;
+        }
+        createButton.disabled = true;
+        await run(function () {
+          return apiFetch('/api/admin/users', { method: 'POST', body: body });
+        }, 'Account created for ' + body.email + '.');
+        createButton.disabled = false;
+        if (messageBox.classList.contains('ok')) {
+          createForm.reset();
+        }
+      }
+
+      function setEnabled(user, enabled) {
+        return run(function () {
+          return apiFetch('/api/admin/users/' + user.id, {
+            method: 'PUT',
+            body: { fullName: user.fullName, email: user.email, enabled: enabled }
+          });
+        }, enabled ? 'Account enabled.' : 'Account disabled. The person can no longer log in.');
+      }
+
+      function changeRole(user, role) {
+        return run(function () {
+          return apiFetch('/api/admin/users/' + user.id + '/roles', { method: 'PUT', body: { roles: [role] } });
+        }, 'Role changed to ' + ROLE_LABELS[role] + '.');
+      }
+
+      function removeUser(user) {
+        if (!window.confirm('Delete the account of ' + user.fullName + '? This cannot be undone.')) {
+          return;
+        }
+        return run(function () {
+          return apiFetch('/api/admin/users/' + user.id, { method: 'DELETE' });
+        }, 'Account deleted.');
+      }
+
+      function userCard(user) {
+        var card = make('div', 'card');
+
+        var head = make('div', 'user-head');
+        head.appendChild(make('h3', '', user.fullName + (isMe(user) ? ' (you)' : '')));
+        head.appendChild(make('span', 'badge ' + (user.enabled ? 'ENABLED' : 'DISABLED'),
+          user.enabled ? 'Active' : 'Disabled'));
+        card.appendChild(head);
+        card.appendChild(make('p', 'meta', user.email));
+
+        var badges = make('div', 'badges');
+        user.roles.forEach(function (role) {
+          badges.appendChild(make('span', 'badge ' + role, ROLE_LABELS[role] || role));
+        });
+        card.appendChild(badges);
+
+        if (isMe(user)) {
+          card.appendChild(make('p', 'hint', 'You cannot disable, demote or delete your own account.'));
+          return card;
+        }
+
+        var row = make('div', 'btn-row');
+        if (!isResident(user)) {
+          var select = make('select');
+          STAFF_ROLES.forEach(function (role) {
+            var option = make('option', '', ROLE_LABELS[role]);
+            option.value = role;
+            select.appendChild(option);
+          });
+          select.value = staffRoleOf(user) || 'ROLE_STAFF';
+          select.setAttribute('aria-label', 'Role of ' + user.fullName);
+          row.appendChild(select);
+          var save = make('button', 'secondary', 'Change role');
+          save.addEventListener('click', function () { changeRole(user, select.value); });
+          row.appendChild(save);
+        }
+
+        var toggle = make('button', 'secondary', user.enabled ? 'Disable' : 'Enable');
+        toggle.addEventListener('click', function () { setEnabled(user, !user.enabled); });
+        row.appendChild(toggle);
+
+        if (!isResident(user)) {
+          var remove = make('button', 'danger', 'Delete');
+          remove.addEventListener('click', function () { removeUser(user); });
+          row.appendChild(remove);
+        }
+        card.appendChild(row);
+        if (isResident(user)) {
+          card.appendChild(make('p', 'hint', 'A resident account has meals and bills, so it can be disabled but not deleted.'));
+        }
+        return card;
+      }
+
+      function render() {
+        var text = searchInput.value.trim().toLowerCase();
+        var role = filterSelect.value;
+        var shown = users.filter(function (user) {
+          if (role && user.roles.indexOf(role) === -1) { return false; }
+          return !text || user.fullName.toLowerCase().indexOf(text) !== -1
+            || user.email.toLowerCase().indexOf(text) !== -1;
+        });
+        countLabel.textContent = '(' + shown.length + ' of ' + users.length + ')';
+        usersBox.textContent = '';
+        if (shown.length === 0) {
+          usersBox.appendChild(make('p', 'hint', 'No accounts match.'));
+          return;
+        }
+        shown.forEach(function (user) { usersBox.appendChild(userCard(user)); });
+      }
+    })();
+  </script>
+</body>
+</html>
