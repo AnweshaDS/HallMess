@@ -4,11 +4,13 @@ import com.hallmess.billing.dto.BillResponse;
 import com.hallmess.billing.dto.GenerateBillsResponse;
 import com.hallmess.billing.service.BillGenerationService;
 import com.hallmess.billing.service.BillService;
+import com.hallmess.billing.service.BillViewer;
 import com.hallmess.common.CurrentUser;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -43,5 +45,15 @@ public class BillController {
     @PreAuthorize("hasRole('RESIDENT')")
     public List<BillResponse> myBills(Authentication authentication) {
         return billService.listForUser(CurrentUser.id(authentication));
+    }
+
+    /** The owner, a MANAGER or an ADMIN. Anyone else gets 403 (from the proxy), a missing bill gets 404. */
+    @GetMapping("/api/bills/{id}")
+    @PreAuthorize("hasAnyRole('RESIDENT', 'MANAGER', 'ADMIN')")
+    public BillResponse getBill(@PathVariable Long id, Authentication authentication) {
+        boolean canViewAnyBill = authentication.getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals("ROLE_MANAGER")
+                        || authority.getAuthority().equals("ROLE_ADMIN"));
+        return billService.getBill(id, new BillViewer(CurrentUser.id(authentication), canViewAnyBill));
     }
 }
