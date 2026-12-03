@@ -22,6 +22,14 @@ public interface BillRepository extends JpaRepository<Bill, Long> {
     @EntityGraph(attributePaths = "items")
     Optional<Bill> findByResidentIdAndBillingMonth(Long residentId, LocalDate billingMonth);
 
+    /** A bill with all its lines loaded. */
+    @EntityGraph(attributePaths = "items")
+    Optional<Bill> findWithItemsById(Long id);
+
+    /** The id of the user account that owns the bill. Used for the ownership check. */
+    @Query("select b.resident.user.id from Bill b where b.id = :id")
+    Optional<Long> findOwnerUserId(@Param("id") Long id);
+
     /**
      * Loads the bill and locks its row until the transaction ends. Payments use it so that two simultaneous
      * payment requests for the same bill cannot both be charged.
