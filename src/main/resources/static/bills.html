@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My bills - HallMess</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/bills.css">
+</head>
+<body>
+  <header class="topbar">
+    <strong>HallMess</strong>
+    <nav>
+      <a href="/meals.html">My meals</a>
+      <a href="/token.html">My tokens</a>
+      <a href="/guest.html">Guest tokens</a>
+      <a href="/bills.html" class="active">My bills</a>
+      <a href="#" id="logout">Log out</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <h1>My bills</h1>
+    <p class="hint">One bill per month: the meals you ate, guest meals and fixed charges, minus the rebate for days you were away. An unpaid bill can still change until you pay it.</p>
+
+    <div id="message" class="message" role="status"></div>
+    <div id="list" class="cards"></div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    (function () {
+      if (!getToken()) {
+        window.location.href = '/login.html';
+        return;
+      }
+
+      var messageBox = document.getElementById('message');
+      var list = document.getElementById('list');
+
+      document.getElementById('logout').addEventListener('click', function (event) {
+        event.preventDefault();
+        logout();
+      });
+
+      if (!hasRole('ROLE_RESIDENT')) {
+        showMessage('This page is for residents. Please log in with a resident account.', 'error');
+        return;
+      }
+      loadBills();
+
+      function showMessage(text, kind) {
+        messageBox.textContent = text;
+        messageBox.className = 'message' + (kind ? ' ' + kind : '');
+      }
+
+      function make(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) { node.className = className; }
+        if (text !== undefined) { node.textContent = text; }
+        return node;
+      }
+
+      function money(value) {
+        var text = 'BDT ' + Math.abs(value).toFixed(2);
+        return value < 0 ? '-' + text : text;
+      }
+
+      function monthLabel(yearMonth) {
+        var parts = yearMonth.split('-');
+        var date = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
+        return date.toLocaleDateString('en', { month: 'long', year: 'numeric' });
+      }
+
+      function lineItem(item) {
+        var row = make('li', 'line');
+        var left = make('span', '', item.description);
+        if (item.quantity > 1 || item.type === 'REBATE') {
+          left.appendChild(make('span', 'sub', item.quantity + ' x ' + money(item.unitAmount)));
+        }
+        row.appendChild(left);
+        row.appendChild(make('span', 'amount' + (item.amount < 0 ? ' negative' : ''), money(item.amount)));
+        return row;
+      }
+
+      function billCard(bill) {
+        var card = make('div', 'card');
+
+        var head = make('div', 'bill-head');
+        head.appendChild(make('h3', '', monthLabel(bill.billingMonth)));
+        head.appendChild(make('span', 'bill-total', money(bill.totalAmount)));
+        card.appendChild(head);
+
+        var meta = make('p', 'meta');
+        meta.appendChild(make('span', 'badge ' + bill.status, bill.status === 'PAID' ? 'Paid' : 'Unpaid'));
+        var calculated = new Date(bill.generatedAt);
+        meta.appendChild(document.createTextNode(' Calculated on ' + calculated.toLocaleDateString('en',
+          { day: 'numeric', month: 'short', year: 'numeric' })));
+        card.appendChild(meta);
+
+        var details = make('details');
+        details.appendChild(make('summary', '', 'Show what is on this bill'));
+        var items = make('ul', 'lines');
+        bill.items.forEach(function (item) { items.appendChild(lineItem(item)); });
+        details.appendChild(items);
+        var total = make('div', 'total-row');
+        total.appendChild(make('span', '', 'Total'));
+        total.appendChild(make('span', '', money(bill.totalAmount)));
+        details.appendChild(total);
+        card.appendChild(details);
+
+        if (bill.status !== 'PAID' && bill.totalAmount > 0) {
+          var actions = make('div', 'actions');
+          var link = make('a', 'pay-link', 'Pay ' + money(bill.totalAmount));
+          link.href = '/pay.html?bill=' + encodeURIComponent(bill.id);
+          actions.appendChild(link);
+          card.appendChild(actions);
+        }
+        return card;
+      }
+
+      async function loadBills() {
+        showMessage('Loading your bills...', '');
+        try {
+          var bills = await apiFetch('/api/bills/me');
+          list.textContent = '';
+          if (bills.length === 0) {
+            showMessage('You have no bills yet. The hall office creates them after each month ends.', '');
+            return;
+          }
+          showMessage('', '');
+          bills.forEach(function (bill) { list.appendChild(billCard(bill)); });
+        } catch (e) {
+          showMessage(e.message, 'error');
+        }
+      }
+    })();
+  </script>
+</body>
+</html>

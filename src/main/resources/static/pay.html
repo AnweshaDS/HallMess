@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pay a bill - HallMess</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/bills.css">
+</head>
+<body>
+  <header class="topbar">
+    <strong>HallMess</strong>
+    <nav>
+      <a href="/meals.html">My meals</a>
+      <a href="/token.html">My tokens</a>
+      <a href="/guest.html">Guest tokens</a>
+      <a href="/bills.html" class="active">My bills</a>
+      <a href="#" id="logout">Log out</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <h1 id="title">Pay a bill</h1>
+    <p><a class="back-link" href="/bills.html">Back to my bills</a></p>
+
+    <div id="message" class="message" role="status"></div>
+
+    <div id="bill" class="card hidden">
+      <div class="bill-head">
+        <h3 id="billMonth"></h3>
+        <span class="badge" id="billStatus"></span>
+      </div>
+      <ul id="billLines" class="lines"></ul>
+      <div class="total-row"><span>Total to pay</span><span id="billTotal"></span></div>
+    </div>
+
+    <form id="payForm" class="hidden" novalidate>
+      <h2>Payment details</h2>
+      <div class="field">
+        <label for="method">Payment method</label>
+        <select id="method" name="method">
+          <option value="MOBILE_BANKING">Mobile banking</option>
+          <option value="CARD">Card</option>
+          <option value="BANK_TRANSFER">Bank transfer</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="account">Account, card or mobile number</label>
+        <input type="text" id="account" name="account" maxlength="50" autocomplete="off" required>
+      </div>
+      <p class="hint">Demo payment gateway: any account is accepted, except one that starts with DECLINE, which is refused. Your account number is never saved.</p>
+      <button type="submit" id="payButton">Pay</button>
+    </form>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    (function () {
+      if (!getToken()) {
+        window.location.href = '/login.html';
+        return;
+      }
+
+      var messageBox = document.getElementById('message');
+      var billBox = document.getElementById('bill');
+      var form = document.getElementById('payForm');
+      var payButton = document.getElementById('payButton');
+      var billId = new URLSearchParams(window.location.search).get('bill');
+      var currentBill = null;
+
+      document.getElementById('logout').addEventListener('click', function (event) {
+        event.preventDefault();
+        logout();
+      });
+
+      if (!hasRole('ROLE_RESIDENT')) {
+        showMessage('This page is for residents. Please log in with a resident account.', 'error');
+        return;
+      }
+      if (!billId || !/^[0-9]+$/.test(billId)) {
+        showMessage('No bill was chosen. Go to My bills and press Pay on a bill.', 'error');
+        return;
+      }
+      loadBill();
+      form.addEventListener('submit', pay);
+
+      function showMessage(text, kind) {
+        messageBox.textContent = text;
+        messageBox.className = 'message' + (kind ? ' ' + kind : '');
+      }
+
+      function make(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) { node.className = className; }
+        if (text !== undefined) { node.textContent = text; }
+        return node;
+      }
+
+      function money(value) {
+        var text = 'BDT ' + Math.abs(value).toFixed(2);
+        return value < 0 ? '-' + text : text;
+      }
+
+      function monthLabel(yearMonth) {
+        var parts = yearMonth.split('-');
+        var date = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
+        return date.toLocaleDateString('en', { month: 'long', year: 'numeric' });
+      }
+
+      function showBill(bill) {
+        document.getElementById('billMonth').textContent = 'Bill for ' + monthLabel(bill.billingMonth);
+        var status = document.getElementById('billStatus');
+        status.textContent = bill.status === 'PAID' ? 'Paid' : 'Unpaid';
+        status.className = 'badge ' + bill.status;
+        document.getElementById('billTotal').textContent = money(bill.totalAmount);
+
+        var lines = document.getElementById('billLines');
+        lines.textContent = '';
+        bill.items.forEach(function (item) {
+          var row = make('li', 'line');
+          var left = make('span', '', item.description);
+          if (item.quantity > 1 || item.type === 'REBATE') {
+            left.appendChild(make('span', 'sub', item.quantity + ' x ' + money(item.unitAmount)));
+          }
+          row.appendChild(left);
+          row.appendChild(make('span', 'amount' + (item.amount < 0 ? ' negative' : ''), money(item.amount)));
+          lines.appendChild(row);
+        });
+        billBox.classList.remove('hidden');
+      }
+
+      async function loadBill() {
+        showMessage('Loading the bill...', '');
+        try {
+          currentBill = await apiFetch('/api/bills/' + billId);
+        } catch (e) {
+          showMessage(e.status === 403 ? 'This bill belongs to another account.' : e.message, 'error');
+          return;
+        }
+        showBill(currentBill);
+        if (currentBill.status === 'PAID') {
+          showMessage('This bill is already paid. Nothing more to do.', 'ok');
+        } else if (currentBill.totalAmount <= 0) {
+          showMessage('There is nothing to pay on this bill.', '');
+        } else {
+          showMessage('', '');
+          payButton.textContent = 'Pay ' + money(currentBill.totalAmount);
+          form.classList.remove('hidden');
+        }
+      }
+
+      async function pay(event) {
+        event.preventDefault();
+        var account = document.getElementById('account').value.trim();
+        if (!account) {
+          showMessage('Enter your account, card or mobile number.', 'error');
+          return;
+        }
+
+        payButton.disabled = true;
+        showMessage('Processing your payment...', '');
+        try {
+          var payment = await apiFetch('/api/bills/' + billId + '/payments', {
+            method: 'POST',
+            body: { method: document.getElementById('method').value, account: account }
+          });
+          form.classList.add('hidden');
+          document.getElementById('billStatus').textContent = 'Paid';
+          document.getElementById('billStatus').className = 'badge PAID';
+          showMessage('Payment received. Reference: ' + payment.reference, 'ok');
+        } catch (e) {
+          if (e.status === 409) {
+            // Paid in another tab, or nothing to pay: show the real state.
+            form.classList.add('hidden');
+            showMessage(e.message, 'error');
+            loadBill();
+            return;
+          }
+          // A declined payment (402) can be retried with another account.
+          showMessage(e.message, 'error');
+          payButton.disabled = false;
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
