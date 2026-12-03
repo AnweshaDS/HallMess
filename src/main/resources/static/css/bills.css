@@ -1,0 +1,26 @@
+.bill-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.bill-head h3 { margin: 0; }
+.bill-total { font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.badge.PAID { background: #e6f4ea; color: var(--ok); }
+.badge.GENERATED { background: #fff4e0; color: #8a5a00; }
+
+.lines { list-style: none; margin: 8px 0 0; padding: 0; border-top: 1px solid var(--border); }
+.line { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.line .sub { display: block; color: var(--muted); font-size: 0.9rem; }
+.line .amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.line .amount.negative { color: var(--ok); }
+.total-row { display: flex; justify-content: space-between; font-weight: 700; padding: 10px 0 2px; font-variant-numeric: tabular-nums; }
+
+details summary { cursor: pointer; color: var(--accent); margin-top: 8px; }
+.actions { margin-top: 10px; }
+.pay-link {
+  display: inline-block;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #ffffff;
+  text-decoration: none;
+  font-weight: 600;
+}
+.back-link { color: var(--accent); }
