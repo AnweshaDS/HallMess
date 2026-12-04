@@ -16,7 +16,7 @@ class StaticPagesIntegrationTest extends AbstractIntegrationTest {
         // The login and register pages, the landing page and the shared files must open without a token,
         // otherwise nobody could ever log in.
         for (String path : List.of("/login.html", "/register.html", "/index.html", "/token.html",
-                "/js/api.js", "/css/tokens.css", "/css/auth.css")) {
+                "/js/api.js", "/css/tokens.css", "/css/auth.css", "/bills.html", "/pay.html", "/css/bills.css", "/admin-users.html", "/css/admin.css")) {
             mockMvc.perform(get(path)).andExpect(status().isOk());
         }
 

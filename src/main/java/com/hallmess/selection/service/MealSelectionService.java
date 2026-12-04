@@ -12,6 +12,7 @@ import com.hallmess.selection.repository.MealSelectionRepository;
 import com.hallmess.token.TokenService;
 import com.hallmess.user.entity.Resident;
 import com.hallmess.user.repository.ResidentRepository;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,19 +32,22 @@ public class MealSelectionService {
     private final ResidentRepository residentRepository;
     private final TokenService tokenService;
     private final Clock clock;
+    private final MeterRegistry meterRegistry;
 
     public MealSelectionService(MealSelectionRepository selectionRepository,
                                 MealRepository mealRepository,
                                 MealOffPeriodRepository mealOffPeriodRepository,
                                 ResidentRepository residentRepository,
                                 TokenService tokenService,
-                                Clock clock) {
+                                Clock clock,
+                                MeterRegistry meterRegistry) {
         this.selectionRepository = selectionRepository;
         this.mealRepository = mealRepository;
         this.mealOffPeriodRepository = mealOffPeriodRepository;
         this.residentRepository = residentRepository;
         this.tokenService = tokenService;
         this.clock = clock;
+        this.meterRegistry = meterRegistry;
     }
 
     @Transactional
@@ -82,6 +86,7 @@ public class MealSelectionService {
         // Token code expects the selection to be saved (and OPTED_IN) first; same transaction.
         if (status == SelectionStatus.OPTED_IN) {
             tokenService.issueToken(selection.getId());
+            meterRegistry.counter("meal.opt.in").increment();
         } else {
             tokenService.revokeToken(selection.getId());
         }

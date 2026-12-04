@@ -1,0 +1,19 @@
+.toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0; }
+.toolbar input { flex: 1 1 220px; }
+
+.user-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.user-head h3 { margin: 0; }
+.badges { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 2px; }
+
+.badge.ROLE_ADMIN { background: var(--forest); color: #ffffff; }
+.badge.ROLE_MANAGER { background: var(--tint-warn); color: #7a5410; }
+.badge.ROLE_STAFF { background: var(--tint-ok); color: #1d5a37; }
+.badge.ROLE_RESIDENT { background: var(--tint-neutral); color: #4a4a3d; }
+.badge.ENABLED { background: var(--tint-ok); color: #1d5a37; }
+.badge.DISABLED { background: var(--tint-bad); color: #8f2a19; }
+.card:has(.badge.DISABLED) { border-left-color: var(--bad); }
+
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+button.danger { background: transparent; color: var(--bad); border-color: var(--bad); box-shadow: none; }
+button.danger:hover:not(:disabled) { background: var(--tint-bad); }
+.count { color: var(--muted); font-family: var(--font-body); font-weight: 400; }

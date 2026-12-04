@@ -22,6 +22,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -71,8 +72,29 @@ class BillingApiIntegrationTest extends AbstractIntegrationTest {
         return matcher.group(1);
     }
 
+    private List<UsedMealView> lunches(int count) {
+        List<UsedMealView> meals = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            meals.add(new UsedMealView(LocalDate.of(2025, 2, 3 + i), MealType.LUNCH, new BigDecimal("60.00")));
+        }
+        return meals;
+    }
+
+    private void stubUsage(long residentId, List<UsedMealView> meals) {
+        // Two dinners are always part of the usage, so only the lunches change between runs.
+        List<UsedMealView> all = new ArrayList<>(meals);
+        all.add(new UsedMealView(LocalDate.of(2025, 2, 3), MealType.DINNER, new BigDecimal("55.50")));
+        all.add(new UsedMealView(LocalDate.of(2025, 2, 4), MealType.DINNER, new BigDecimal("55.50")));
+        when(tokenUsageService.findUsedMeals(eq(residentId), eq(FEB_FIRST), eq(FEB_LAST))).thenReturn(all);
+    }
+
+    private Bill febBill(long residentId) {
+        return billRepository.findByResidentIdAndBillingMonth(residentId, FEB_FIRST).orElseThrow();
+    }
+
     @Test
-    void generateBills_chargesUsageGuestsFixedChargesAndRebates_isIdempotent_andIsRoleProtected() throws Exception {
+    void generateBills_chargesUsageGuestsFixedChargesAndRebates_isIdempotent_regeneratesUnpaid_andIsRoleProtected()
+            throws Exception {
         // Known fixed charges only, so the total below is exact.
         fixedChargeRepository.deleteAll();
         fixedChargeRepository.save(new FixedCharge("Hall fee", new BigDecimal("300.00"), FixedChargeType.MONTHLY_FLAT, true));
@@ -95,12 +117,7 @@ class BillingApiIntegrationTest extends AbstractIntegrationTest {
         // Five meal-off days (10-14 February), three lunches at 60, two dinners at 55.50, one guest lunch at 70.
         mealOffPeriodRepository.save(new MealOffPeriod(residentId, LocalDate.of(2025, 2, 10),
                 LocalDate.of(2025, 2, 14), "Home visit"));
-        when(tokenUsageService.findUsedMeals(eq(residentId), eq(FEB_FIRST), eq(FEB_LAST))).thenReturn(List.of(
-                new UsedMealView(LocalDate.of(2025, 2, 3), MealType.LUNCH, new BigDecimal("60.00")),
-                new UsedMealView(LocalDate.of(2025, 2, 4), MealType.LUNCH, new BigDecimal("60.00")),
-                new UsedMealView(LocalDate.of(2025, 2, 5), MealType.LUNCH, new BigDecimal("60.00")),
-                new UsedMealView(LocalDate.of(2025, 2, 3), MealType.DINNER, new BigDecimal("55.50")),
-                new UsedMealView(LocalDate.of(2025, 2, 4), MealType.DINNER, new BigDecimal("55.50"))));
+        stubUsage(residentId, lunches(3));
         when(tokenUsageService.findUsedGuestMeals(eq(residentId), eq(FEB_FIRST), eq(FEB_LAST))).thenReturn(List.of(
                 new UsedGuestMealView(LocalDate.of(2025, 2, 6), MealType.LUNCH, new BigDecimal("70.00"))));
 
@@ -120,10 +137,10 @@ class BillingApiIntegrationTest extends AbstractIntegrationTest {
         String generated = mockMvc.perform(post("/api/admin/bills/generate").param("month", "2025-02")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(generated).contains("\"month\":\"2025-02\"");
+        assertThat(generated).contains("\"month\":\"2025-02\"", "\"regenerate\":false");
 
         // 180.00 + 111.00 meals, 70.00 guest, 300.00 flat, 280.00 per-day, minus 50.00 rebate = 891.00.
-        Bill bill = billRepository.findByResidentIdAndBillingMonth(residentId, FEB_FIRST).orElseThrow();
+        Bill bill = febBill(residentId);
         assertThat(bill.getTotalAmount()).isEqualByComparingTo("891.00");
         assertThat(bill.getItems()).hasSize(6);
         List<BillItem> rebates = bill.getItems().stream()
@@ -148,5 +165,37 @@ class BillingApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(again).contains("\"generated\":0");
         assertThat(billRepository.findByResidentIdOrderByBillingMonthDesc(residentId)).hasSize(1);
+
+        // A fourth lunch is scanned late. Without regenerate the bill stays as it was...
+        stubUsage(residentId, lunches(4));
+        mockMvc.perform(post("/api/admin/bills/generate").param("month", "2025-02")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+        assertThat(febBill(residentId).getTotalAmount()).isEqualByComparingTo("891.00");
+
+        // ...a resident cannot regenerate...
+        mockMvc.perform(post("/api/admin/bills/generate").param("month", "2025-02").param("regenerate", "true")
+                        .header("Authorization", "Bearer " + residentToken))
+                .andExpect(status().isForbidden());
+
+        // ...and with regenerate=true the unpaid bill picks it up: 891.00 + 60.00 = 951.00, still one bill.
+        String regenerated = mockMvc.perform(post("/api/admin/bills/generate").param("month", "2025-02")
+                        .param("regenerate", "true").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(regenerated).contains("\"regenerate\":true");
+        assertThat(febBill(residentId).getTotalAmount()).isEqualByComparingTo("951.00");
+        assertThat(febBill(residentId).getItems()).hasSize(6);
+        assertThat(billRepository.findByResidentIdOrderByBillingMonthDesc(residentId)).hasSize(1);
+
+        // Once the bill is paid it is final: a fifth lunch never reaches it, and it is counted as skipped.
+        Bill paid = febBill(residentId);
+        paid.markPaid();
+        billRepository.save(paid);
+        stubUsage(residentId, lunches(5));
+        String skipped = mockMvc.perform(post("/api/admin/bills/generate").param("month", "2025-02")
+                        .param("regenerate", "true").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(skipped).contains("\"skippedPaid\":1");
+        assertThat(febBill(residentId).getTotalAmount()).isEqualByComparingTo("951.00");
     }
 }
