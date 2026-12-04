@@ -12,6 +12,7 @@ import com.hallmess.selection.repository.MealSelectionRepository;
 import com.hallmess.token.TokenService;
 import com.hallmess.user.entity.Resident;
 import com.hallmess.user.repository.ResidentRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -46,6 +47,7 @@ class MealSelectionServiceTest {
     @Mock private ResidentRepository residentRepository;
     @Mock private TokenService tokenService;
 
+    private SimpleMeterRegistry meterRegistry;
     private MealSelectionService service;
     private Resident resident;
 
@@ -53,8 +55,9 @@ class MealSelectionServiceTest {
     void setUp() {
         // "now" is fixed at 2026-11-30 10:00
         Clock clock = Clock.fixed(Instant.parse("2026-11-30T10:00:00Z"), ZoneId.of("UTC"));
+        meterRegistry = new SimpleMeterRegistry();
         service = new MealSelectionService(selectionRepository, mealRepository,
-                mealOffPeriodRepository, residentRepository, tokenService, clock);
+                mealOffPeriodRepository, residentRepository, tokenService, clock, meterRegistry);
         resident = new Resident(null, "2207001", "101", "Hall A");
     }
 
@@ -81,6 +84,7 @@ class MealSelectionServiceTest {
         assertEquals(SelectionStatus.OPTED_IN, response.status());
         verify(tokenService).issueToken(any());
         verify(tokenService, never()).revokeToken(any());
+        assertEquals(1.0, meterRegistry.counter("meal.opt.in").count());
     }
 
     @Test
@@ -98,6 +102,7 @@ class MealSelectionServiceTest {
         verify(tokenService).revokeToken(any());
         verify(tokenService, never()).issueToken(any());
         verify(selectionRepository, never()).save(any());
+        assertEquals(0.0, meterRegistry.counter("meal.opt.in").count());
     }
 
     @Test
