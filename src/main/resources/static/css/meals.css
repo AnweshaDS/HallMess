@@ -1,45 +1,81 @@
-.container.wide { max-width: 960px; }
+.container.wide { max-width: 1400px; }
 
-.badge.OPTED_IN, .badge.OPEN { background: #e6f4ea; color: var(--ok); }
-.badge.OPTED_OUT, .badge.LOCKED { background: #fce8e6; color: var(--bad); }
-.badge.SERVED { background: #e8eaed; color: #3c4043; }
+.badge.OPTED_IN, .badge.OPEN { background: var(--tint-ok); color: #1d5a37; }
+.badge.OPTED_OUT, .badge.LOCKED { background: var(--tint-bad); color: #8f2a19; }
+.badge.SERVED { background: var(--tint-neutral); color: #4a4a3d; }
 
-button.danger { background: #ffffff; color: var(--bad); border-color: var(--bad); }
+button.danger { background: transparent; color: var(--bad); border-color: var(--bad); box-shadow: none; }
+button.danger:hover:not(:disabled) { background: var(--tint-bad); }
 
-.actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0; }
 
 .form-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: 4px 12px;
-    margin: 12px 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 4px 14px;
+  margin: 14px 0;
+  padding: 14px 16px 8px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--accent);
+  border-radius: 4px;
 }
 
 .checks {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 14px;
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: #ffffff;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: #ffffff;
 }
-.checks label { font-weight: normal; display: flex; align-items: center; gap: 6px; }
+.checks label { font-weight: 400; display: flex; align-items: center; gap: 6px; }
 .checks input { padding: 0; }
 
-.table-wrap { overflow-x: auto; margin: 8px 0; }
+.table-wrap { overflow-x: auto; margin: 10px 0; }
 table.data {
-    width: 100%;
-    border-collapse: collapse;
-    background: var(--card);
-    border: 1px solid var(--border);
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--card);
+  border: 1px solid var(--border);
 }
-table.data th, table.data td {
-    text-align: left;
-    padding: 8px 10px;
-    border-bottom: 1px solid var(--border);
-    font-size: 0.92rem;
-    vertical-align: top;
+table.data th {
+  text-align: left;
+  padding: 10px 12px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  background: var(--paper-dark);
+  border-bottom: 2px solid var(--accent);
+  white-space: nowrap;
 }
-table.data tr.total td { font-weight: 600; background: #f0f3f7; }
-table.data td button { margin: 0 4px 4px 0; padding: 4px 8px; font-size: 0.85rem; }
+table.data td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.94rem;
+  vertical-align: top;
+}
+table.data tbody tr:last-child td { border-bottom: 0; }
+table.data tbody tr:hover td { background: #faf6ea; }
+table.data tr.total td {
+  font-weight: 700;
+  background: var(--paper-dark);
+  border-top: 2px solid var(--accent-dark);
+}
+table.data td button { margin: 0 4px 4px 0; padding: 4px 10px; font-size: 0.85rem; }
+
+/* My meals: meal cards on the left, meal-off periods on the right */
+@media (min-width: 901px) {
+  .container:has(#offStart) { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 0 40px; align-items: start; }
+  .container:has(#offStart) > h1, .container:has(#offStart) > h1 + .hint, .container:has(#offStart) > .message { grid-column: 1 / -1; }
+  .container:has(#offStart) > #meals { grid-column: 1; grid-row: 4 / span 6; min-width: 0; }
+  .container:has(#offStart) > h2 { grid-column: 2; grid-row: 4; margin-top: 0; }
+  .container:has(#offStart) > h2 + .hint { grid-column: 2; grid-row: 5; margin-top: 0; }
+  .container:has(#offStart) > .form-grid { grid-column: 2; grid-row: 6; margin-top: 0; }
+  .container:has(#offStart) > #addOff { grid-column: 2; grid-row: 7; justify-self: start; }
+  .container:has(#offStart) > #offList { grid-column: 2; grid-row: 8; grid-template-columns: 1fr; margin-top: 16px; }
+}

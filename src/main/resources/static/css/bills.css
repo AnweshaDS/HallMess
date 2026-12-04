@@ -1,26 +1,38 @@
 .bill-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .bill-head h3 { margin: 0; }
-.bill-total { font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bill-total {
+  font-family: var(--font-head);
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--forest);
+  font-variant-numeric: tabular-nums;
+}
 
-.badge.PAID { background: #e6f4ea; color: var(--ok); }
-.badge.GENERATED { background: #fff4e0; color: #8a5a00; }
-
-.lines { list-style: none; margin: 8px 0 0; padding: 0; border-top: 1px solid var(--border); }
-.line { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.lines { list-style: none; margin: 10px 0 0; padding: 0; border-top: 2px solid var(--accent); }
+.line { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); }
 .line .sub { display: block; color: var(--muted); font-size: 0.9rem; }
 .line .amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .line .amount.negative { color: var(--ok); }
-.total-row { display: flex; justify-content: space-between; font-weight: 700; padding: 10px 0 2px; font-variant-numeric: tabular-nums; }
+.total-row {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 700;
+  padding: 12px 0 2px;
+  font-variant-numeric: tabular-nums;
+}
 
-details summary { cursor: pointer; color: var(--accent); margin-top: 8px; }
-.actions { margin-top: 10px; }
+details summary { cursor: pointer; color: var(--accent-dark); font-weight: 600; margin-top: 10px; }
+.actions { margin-top: 12px; }
 .pay-link {
   display: inline-block;
-  padding: 8px 14px;
-  border-radius: 8px;
+  padding: 9px 16px;
+  border: 1px solid var(--accent-dark);
+  border-radius: 4px;
   background: var(--accent);
   color: #ffffff;
   text-decoration: none;
   font-weight: 600;
+  box-shadow: 0 1px 0 rgba(23, 57, 43, 0.25);
 }
-.back-link { color: var(--accent); }
+.pay-link:hover { background: var(--accent-dark); }
+.back-link { color: var(--accent-dark); font-weight: 600; }
