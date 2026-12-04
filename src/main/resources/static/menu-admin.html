@@ -11,6 +11,7 @@
 <header class="topbar">
     <strong>HallMess</strong>
     <nav>
+        <a href="/admin-users.html" id="navAccounts" class="hidden">Accounts</a>
         <a href="/menu-admin.html" class="active">Menu and meals</a>
         <a href="/dashboard.html">Dashboard</a>
         <a href="#" id="logout">Log out</a>
@@ -88,6 +89,7 @@
 </main>
 
 <script src="/js/api.js"></script>
+<script>try { if (hasRole("ROLE_ADMIN")) { var navAccounts = document.getElementById("navAccounts"); if (navAccounts) { navAccounts.classList.remove("hidden"); } } } catch (e) {}</script>
 <script>
     (function () {
         if (!getToken()) {
