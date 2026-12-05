@@ -2,7 +2,7 @@
 
 HallMess digitizes the dining system of a student hall or hostel. Residents choose which meals they will eat before a cutoff time, the mess manager cooks to real counts, dining staff verify each meal with a one-time QR token, and monthly bills are generated from actual usage and paid online.
 
-Live demos: https://hallmess.onrender.com (Render) and https://hallmess-production.up.railway.app (Railway). Both run the same code from the `main` branch with separate databases. Render's free hosting sleeps when idle, so the first request after a quiet period can take about a minute. API documentation: `/swagger-ui.html`.
+Live demos: https://hallmess.onrender.com (Render) and https://hallmess-production.up.railway.app (Railway). Both run the same code from the `main` branch and share one Neon database, so accounts, meals and bills are the same on both sites. Render's free hosting sleeps when idle, so the first request after a quiet period can take about a minute. API documentation: `/swagger-ui.html`.
 
 Course project for CSE 3220 Software Engineering Lab. Team of three, built with Java and Spring Boot.
 
@@ -382,10 +382,10 @@ Railway is connected to the same `main` branch through the Railway GitHub app an
 
 ## 11. Deployment
 
-The same Docker image runs on two hosts. Each host has its own Neon database, so the data on one site never appears on the other.
+The same Docker image runs on two hosts, Render and Railway, and both connect to the same Neon database. Any change made on one site (an account, a meal, a bill) is visible on the other.
 
 - **Docker image:** multi-stage build (Maven on a Java 25 JDK image, then a slim Java 25 JRE image), running as a non-root user.
-- **Database:** Neon PostgreSQL projects in Singapore, connected through environment variables. Neon scales its compute to zero when idle, so the first database request after a quiet period is slow.
+- **Database:** one Neon PostgreSQL project in Singapore, shared by both hosts and connected through environment variables. Neon scales its compute to zero when idle, so the first database request after a quiet period is slow.
 
 ### Render (primary)
 
@@ -395,11 +395,11 @@ To deploy yourself: create a Render web service from this repository using the D
 
 ### Railway (second deployment)
 
-1. Create a separate Neon project and copy its host, database, user and password from the Connect panel (use the direct host, not the one with `-pooler`).
+1. Use the same Neon database as Render: copy its host, database, user and password from the Neon Connect panel (use the direct host, not the one with `-pooler`).
 2. In Railway, create a project with Deploy from GitHub repo, choose this repository and the `main` branch. Railway finds the `Dockerfile` and builds it. Install the Railway GitHub app for this repository so branches load and auto-deploy works.
 3. Add these variables on the service: `SPRING_DATASOURCE_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET` (a new value), `JWT_EXPIRY_MINUTES`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health` and `JAVA_TOOL_OPTIONS=-Xmx400m`. Do not set `PORT`, because Railway provides it.
 4. Under Settings, then Networking, generate a public domain and open `/actuator/health`. It should answer `{"status":"UP"}`.
-5. The first start creates the tables in the empty database and seeds the admin from `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Create the demo manager, staff and resident accounts afterwards.
+5. The database already has its tables and accounts from Render, so log in with the existing accounts. The seeder only creates the admin when that email does not exist yet.
 
 The Railway trial gives a one-time credit that lasts 30 days, with 1 GB of memory per service.
 
@@ -461,3 +461,4 @@ Without the profile, plain `docker compose up --build` starts only the app and t
 - A scheduled job that marks unscanned tokens as EXPIRED after their meal day is planned.
 - The database schema is managed by Hibernate rather than migration files, which is enough for this project but would need migrations for a real deployment.
 - Both hosts use free tiers: Render sleeps when idle, Neon scales to zero, and the Railway trial ends after 30 days or when its credit is used up.
+- Both deployments write to the same database, so a schema change deployed on one host is also applied for the other. In this project both hosts always run the same `main` code, so this is not a problem.
