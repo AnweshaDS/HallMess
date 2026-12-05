@@ -1,8 +1,8 @@
 # HallMess - Hostel Meal Management System
 
-HallMess digitizes the dining system of a student hall or hostel. Residents choose which meals they will eat before a cutoff time, the mess manager cooks to real counts, dining staff verify each meal with a one-time QR token, and monthly bills are generated from actual usage.
+HallMess digitizes the dining system of a student hall or hostel. Residents choose which meals they will eat before a cutoff time, the mess manager cooks to real counts, dining staff verify each meal with a one-time QR token, and monthly bills are generated from actual usage and paid online.
 
-Live demo: https://hallmess.onrender.com (free hosting, so the first request after a quiet period can take about a minute while the service wakes up). API documentation: `/swagger-ui.html`.
+Live demos: https://hallmess.onrender.com (Render) and https://hallmess-production.up.railway.app (Railway). Both run the same code from the `main` branch with separate databases. Render's free hosting sleeps when idle, so the first request after a quiet period can take about a minute. API documentation: `/swagger-ui.html`.
 
 Course project for CSE 3220 Software Engineering Lab. Team of three, built with Java and Spring Boot.
 
@@ -28,19 +28,19 @@ Course project for CSE 3220 Software Engineering Lab. Team of three, built with 
 
 The four core requirements of the project:
 
-1. **Meal opt-in with a cutoff.** Residents opt in or out of daily meals before a cutoff time. The mess manager sees the expected meal counts and plans the cooking from them.
+1. **Meal opt-in with a cutoff.** Residents opt in or out of daily meals before a cutoff time. The mess manager sees the expected meal counts and plans the cooking from them. A scheduled job locks each meal once its cutoff has passed.
 2. **One-time QR tokens.** Each meal is verified with a one-time QR token that dining staff scan. A token cannot be used twice, and guests get their own separate tokens.
-3. **Automatic monthly bills.** Bills are generated from actual meal usage, guest meals and fixed charges, adjusted for meal-off periods.
-4. **Role-based access.** Four roles (resident, mess manager, dining staff, hall admin), each with its own permissions.
+3. **Automatic monthly bills.** Bills are generated from scanned meals, guest meals and fixed charges, adjusted for meal-off periods. Residents pay their bills online through a payment gateway adapter.
+4. **Role-based access.** Four roles (resident, mess manager, dining staff, hall admin), each with its own permissions and landing page.
 
 ### Roles
 
-| Role | What the role can do |
-|---|---|
-| RESIDENT | Registers an account, opts in or out of meals, sets meal-off periods, views own tokens and QR codes, buys guest tokens, views own bills |
-| MANAGER | Manages menu items and meals, sees expected counts and the waste report, exports reports as CSV or PDF |
-| STAFF | Scans QR codes at the counter and sees whether the token is accepted or why it was rejected |
-| ADMIN | Creates manager, staff and admin accounts, manages users and fixed charges, generates bills |
+| Role | Landing page | What the role can do |
+|---|---|---|
+| RESIDENT | `/token.html` | Registers an account, opts in or out of meals, sets meal-off periods, views own tokens and QR codes, buys guest tokens, views and pays own bills |
+| MANAGER | `/dashboard.html` | Manages menu items and meals, sees expected counts and the waste report, exports reports as CSV or PDF |
+| STAFF | `/scan.html` | Scans QR codes at the counter and sees whether the token is accepted or why it was rejected |
+| ADMIN | `/admin-users.html` | Creates manager, staff and admin accounts, manages users and fixed charges, generates bills, views all payments, and can use the manager pages |
 
 ### How a meal token works
 
@@ -53,6 +53,13 @@ The four core requirements of the project:
 
 Guest tokens work the same way. A resident buys one for an open meal before its cutoff, and the guest meal is charged at the price stored on the token.
 
+### How billing and payment work
+
+1. On the first day of each month at 02:00 (Asia/Dhaka) a scheduled job generates the previous month's bills. An admin can also generate or regenerate a month from the API.
+2. Each bill has line items of four types: MEAL (scanned resident meals), GUEST_MEAL (scanned guest meals), FIXED_CHARGE (a monthly flat charge or a per-day charge) and REBATE (a negative line for per-day charges on days inside a meal-off period).
+3. A resident opens the bills page and pays the whole bill. The payment goes through the `PaymentGateway` interface, implemented by an adapter around a mock payment provider.
+4. For the demo, the mock provider approves every account except one that starts with `DECLINE`. A declined attempt is saved in the payment history and the API answers 402. A successful payment marks the bill PAID. Paying an already paid bill answers 409.
+
 ## 2. Technology stack
 
 | Area | Technology |
@@ -61,7 +68,7 @@ Guest tokens work the same way. A resident buys one for an open meal before its 
 | Build | Maven (wrapper included) |
 | Database | PostgreSQL 16 (Neon in production), Spring Data JPA and Hibernate |
 | Security | Spring Security 7, JWT bearer tokens (OAuth2 resource server), BCrypt password hashing |
-| API documentation | springdoc OpenAPI 3.0.3 (Swagger UI) |
+| API documentation | springdoc OpenAPI 3.0.3 (Swagger UI with an Authorize button) |
 | QR codes | ZXing 3.5.3 |
 | PDF export | OpenPDF 3.0.5 |
 | Frontend | Plain HTML, CSS and JavaScript served by Spring Boot (no separate frontend host) |
@@ -69,7 +76,7 @@ Guest tokens work the same way. A resident buys one for an open meal before its 
 | Containers | Docker (multi-stage image), Docker Compose |
 | Monitoring | Spring Boot Actuator, Micrometer, Prometheus, Grafana |
 | CI/CD | GitHub Actions |
-| Hosting | Render (application), Neon (database) |
+| Hosting | Render and Railway (application), Neon (database) |
 
 ## 3. Architecture
 
@@ -86,6 +93,8 @@ flowchart LR
     Grafana --> Prometheus
     GitHub["GitHub Actions"] -->|"deploy hook"| Render["Render"]
     Render --> App
+    GitHub -->|"push to main"| Railway["Railway"]
+    Railway --> App
 ```
 
 The code is organized by feature. Every feature has the same layers: a controller (HTTP and role rules), a service (business logic), a repository (database access) and DTOs (what goes in and out of the API, so entities and password hashes are never exposed).
@@ -95,6 +104,7 @@ Shared conventions:
 - Errors always use one JSON format: `{timestamp, status, error, message, path}`.
 - All time checks use an injected `java.time.Clock` set to the Asia/Dhaka time zone, so cutoffs behave the same on every host and tests can fix the time.
 - All configuration comes from environment variables. No secrets are stored in the repository.
+- Two scheduled jobs run inside the app: one locks meals past their cutoff every minute, and one generates last month's bills on the first of each month.
 
 ## 4. Database design
 
@@ -118,6 +128,7 @@ erDiagram
         string fullName
         string email
         boolean enabled
+        datetime createdAt
     }
     ROLE {
         long id
@@ -155,6 +166,7 @@ erDiagram
         long residentId
         date startDate
         date endDate
+        string reason
     }
     MEAL_TOKEN {
         long id
@@ -179,18 +191,22 @@ erDiagram
         long id
         string name
         decimal amount
+        string type
         boolean active
     }
     BILL {
         long id
-        string billingMonth
+        date billingMonth
         decimal totalAmount
         string status
+        datetime generatedAt
     }
     BILL_ITEM {
         long id
         string type
         string description
+        int quantity
+        decimal unitAmount
         decimal amount
     }
     PAYMENT {
@@ -198,15 +214,19 @@ erDiagram
         decimal amount
         string method
         string reference
+        string status
+        string failureReason
+        datetime paidAt
     }
 ```
 
 Notes:
 
 - Relationships shown as `(resident_id)` store the resident's id as a plain column, so the feature packages stay independent of each other.
-- A selection is unique per resident and meal. A meal is unique per date and type. A token code is unique across the table.
-- The BILL, BILL_ITEM and PAYMENT tables belong to the billing module, which is still in progress. Their fields may change when it is merged.
-- A JWT blacklist table stores logged-out tokens until they expire.
+- A selection is unique per resident and meal. A meal is unique per date and type. A token code is unique across the table. A bill is unique per resident and month.
+- Fixed charges are not linked to bills by a foreign key. The billing code reads the active charges and copies them into bill items, so old bills never change when a charge is edited.
+- Token statuses are ISSUED, USED, EXPIRED and REVOKED. Bill statuses are GENERATED and PAID. Payment statuses are SUCCESS and FAILED.
+- A JWT blacklist table (`jwt_blacklist`) stores logged-out tokens until they expire.
 - Tables are created and updated by Hibernate (`ddl-auto: update`). There are no migration files.
 
 ## 5. REST API
@@ -223,13 +243,14 @@ The always up-to-date, interactive list of endpoints is the Swagger UI at `/swag
 | Meals | `POST /api/meals`, `GET /api/meals?date=` (or `from` and `to`), `GET/PUT/DELETE /api/meals/{id}` | Writes: MANAGER. Reads: any logged-in user |
 | Meal selection | `PUT /api/meals/{mealId}/selection`, `GET /api/selections/me` | RESIDENT |
 | Meal-off periods | Create, list, update and delete the resident's own periods | RESIDENT |
-| Reports | Expected counts per meal, `GET /api/manager/reports/waste`, `GET /api/manager/reports/waste/export?month=YYYY-MM&format=csv\|pdf` | MANAGER or ADMIN |
+| Reports | `GET /api/manager/meals/{mealId}/counts`, `GET /api/manager/reports/waste`, `GET /api/manager/reports/waste/export?month=YYYY-MM&format=csv\|pdf` | MANAGER or ADMIN |
 | Resident tokens | `GET /api/tokens/me?date=YYYY-MM-DD`, `GET /api/tokens/{id}/qr` (PNG) | RESIDENT |
 | Guest tokens | `POST /api/guest-tokens`, `GET /api/guest-tokens/me`, `GET /api/guest-tokens/{id}/qr` | RESIDENT |
 | Staff scan | `POST /api/staff/tokens/validate` with `{"code": "..."}` | STAFF |
-| Billing and payments | Generate monthly bills, view own bills, pay a bill | In progress |
+| Bills | `POST /api/admin/bills/generate?month=YYYY-MM&regenerate=true\|false`, `GET /api/bills/me`, `GET /api/bills/{id}` | Generate: ADMIN. Own bills: RESIDENT. Read one: RESIDENT (own), MANAGER, ADMIN |
+| Payments | `POST /api/bills/{id}/payments`, `GET /api/admin/payments` | Pay: RESIDENT. History: ADMIN |
 
-HTTP status codes: 201 for creation, 204 for deletion, 400 for validation errors, 401 for a missing or invalid token, 403 for a wrong role, 404 for a missing record, 409 for conflicts such as a passed cutoff, a duplicate or an already used token.
+HTTP status codes: 201 for creation, 204 for deletion, 400 for validation errors, 401 for a missing or invalid token, 402 for a declined payment, 403 for a wrong role or someone else's bill, 404 for a missing record, 409 for conflicts such as a passed cutoff, a duplicate, an already used token or an already paid bill.
 
 Every business outcome of a staff scan (accepted or rejected) is returned as HTTP 200 with an `outcome` field, so the scanner screen can always show the reason.
 
@@ -237,12 +258,12 @@ Every business outcome of a staff scan (accepted or rejected) is returned as HTT
 
 - **Authentication:** register, log in and log out with JWT bearer tokens. The token is sent in the `Authorization: Bearer ...` header. Logging out adds the token to a blacklist, so it stops working immediately.
 - **Password hashing:** passwords are hashed with BCrypt. Hashes are never returned by the API.
-- **Authorization:** roles are enforced on the server with `@PreAuthorize` (method security). Residents can only reach their own data: the resident is taken from the login token, never from a request parameter, and a resident opening another resident's QR code gets a 404.
+- **Authorization:** roles are enforced on the server with `@PreAuthorize` (method security). Residents can only reach their own data: the resident is taken from the login token, never from a request parameter, a resident opening another resident's QR code gets a 404, and paying someone else's bill is refused with 403.
 - **Stateless API:** there are no sessions or cookies, so CSRF protection does not apply.
 - **Public paths:** only login, register, the health check, Swagger, and the static pages. Everything else requires a valid token.
 - **Secrets:** the JWT secret, database credentials and the seeded admin account come from environment variables. `.env` is git-ignored and only `.env.example` with placeholders is committed.
-- **Front end:** pages insert server text with `textContent`, never `innerHTML`, so user input such as a guest name cannot inject scripts.
-- **Production hardening:** on the live site only the health endpoint is exposed from Actuator.
+- **Front end:** pages insert server text with `textContent`, never `innerHTML`, so user input such as a guest name cannot inject scripts. Each page checks the role in the saved token and sends users back to the login page when it is missing or expired.
+- **Production hardening:** on the live sites only the health endpoint is exposed from Actuator.
 
 ## 7. Design patterns
 
@@ -256,6 +277,14 @@ Patterns are used where they solve a real problem, not for decoration.
 
 The application needs "turn this string into a QR image", but the ZXing library exposes its own classes (`QRCodeWriter`, `BitMatrix`, `MatrixToImageWriter`). The `QrGenerator` interface is the target the rest of the code depends on, and `ZxingQrGenerator` adapts ZXing to it. Changing the library only touches the adapter, and tests can use a fake generator without ZXing.
 
+### Adapter (payments)
+
+Billing code depends on the `PaymentGateway` interface. `MockPaymentGatewayAdapter` adapts the `MockPaymentProvider`, which stands in for a third-party SDK with its own vocabulary: amounts in minor units, channel codes and status codes. The adapter converts the amount, the payment method and the provider's answer, so a real payment provider can replace the mock without touching the billing logic.
+
+### Proxy (bill access)
+
+`BillServiceProxy` wraps `BillServiceImpl` behind the same `BillService` interface. It is a protection proxy, because it checks that a resident reads only their own bills before anything is returned, and a caching proxy, because it keeps paid bills (which can never change) and bill owners in small least-recently-used caches. Unpaid bills are never cached, so residents always see current amounts.
+
 ### Bridge (report export)
 
 A report (`WasteReport`) and an export format (`CsvExporter`, `PdfExporter`) vary independently. The `Report` abstraction holds an `Exporter` implementation, so adding a new report or a new format is one new class instead of a class for every combination.
@@ -268,16 +297,11 @@ The same menu items ("Rice and chicken curry") appear in many meals. `MenuItemFl
 
 Meal settings live in a single `MessConfig` bean. Spring creates exactly one instance and injects it everywhere, so all services read the same values and there is one global access point without a hand-written static singleton.
 
-### Planned for the billing module
-
-- **Proxy:** a protection and caching proxy around the bill service, so residents can only read their own bills and repeated reads can be cached.
-- **Adapter (payments):** a `PaymentGateway` interface with an adapter around a mock payment provider, so a real provider can replace it without touching billing logic.
-
 ## 8. Testing
 
-- **Unit tests** (JUnit 5, Mockito, AssertJ) cover the business logic: token factory, token service, scan validation with every outcome, the resident token service, the QR adapter, cutoff and meal-off rules, report calculations and exporters.
-- **Integration tests** start the full application with a real PostgreSQL container (Testcontainers) and send requests through MockMvc with the Spring Security filter chain. They cover login and logout, role checks (401 and 403), the token flow, the scan-once rule, guest tokens, cutoff handling, and the opt-in flow that creates a token.
-- All tests run in CI on every pull request.
+- **Unit tests** (JUnit 5, Mockito, AssertJ) cover the business logic: token factory, token service, scan validation with every outcome, the resident token service, the QR adapter, cutoff and meal-off rules, bill calculation, the bill proxy, the payment adapter, report calculations and exporters.
+- **Integration tests** start the full application with a real PostgreSQL container (Testcontainers) and send requests through MockMvc with the Spring Security filter chain. They cover login and logout, role checks (401 and 403), the token flow, the scan-once rule, guest tokens, cutoff handling, the opt-in flow that creates a token, bill generation and payments.
+- There are more than 140 automated tests, and all of them run in CI on every pull request.
 
 Run them yourself:
 
@@ -303,28 +327,40 @@ Edit `.env` and replace the placeholder values (see the table below), then:
 docker compose up --build
 ```
 
-The app listens on http://localhost:8080. Open http://localhost:8080/swagger-ui.html for the API. The seeded admin account is created on first start from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+The app listens on http://localhost:8080. Open http://localhost:8080/login.html to use the system, or http://localhost:8080/swagger-ui.html for the API (log in with `POST /api/auth/login`, click Authorize and paste the `accessToken`). The seeded admin account is created on first start from `ADMIN_EMAIL` and `ADMIN_PASSWORD`. It is created only when that email does not exist yet, so to change the admin, use a new `ADMIN_EMAIL` or reset the local database with `docker compose down -v`.
 
-To create staff and manager accounts, log in as the admin (`POST /api/auth/login`), then call `POST /api/admin/users` with a body such as `{"fullName":"Demo Staff","email":"staff@example.com","password":"a-strong-password","roles":["ROLE_STAFF"]}`. Residents register themselves with `POST /api/auth/register`.
+To create staff and manager accounts, log in as the admin and open the Accounts page (`/admin-users.html`). Residents register themselves on `/register.html`.
 
-Pages: `/token.html` (resident tokens and QR codes), `/guest.html` (guest tokens), `/scan.html` (staff scanner). The scanner uses the device camera, which needs HTTPS or localhost.
+Pages:
+
+| Page | For |
+|---|---|
+| `/login.html`, `/register.html` | Everyone |
+| `/token.html`, `/guest.html`, `/meals.html` | Residents: tokens and QR codes, guest tokens, meal opt-in |
+| `/bills.html`, `/pay.html` | Residents: bills and payment |
+| `/scan.html` | Staff: scanner (uses the device camera, which needs HTTPS or localhost) |
+| `/dashboard.html`, `/menu-admin.html` | Manager and admin: counts, waste report, menu and meals |
+| `/admin-users.html` | Admin: accounts and roles |
 
 ### Environment variables
 
 | Variable | Purpose | Notes |
 |---|---|---|
-| `SPRING_DATASOURCE_URL` | JDBC URL of the database | Default points at a local PostgreSQL. Compose sets it for the container. |
+| `SPRING_DATASOURCE_URL` | JDBC URL of the database | Default points at a local PostgreSQL. Compose sets it for the container. Must start with `jdbc:postgresql://` and, for Neon, end with `?sslmode=require`. |
 | `DB_USER` | Database user | Default `hallmess` |
 | `DB_PASSWORD` | Database password | Required |
-| `JWT_SECRET` | Key used to sign tokens | Required, at least 32 characters |
+| `JWT_SECRET` | Key used to sign tokens | Required, at least 32 characters. Use a different value on each deployment. |
 | `JWT_EXPIRY_MINUTES` | Token lifetime | Compose default 60 |
 | `ADMIN_EMAIL` | Seeded admin login | Required |
 | `ADMIN_PASSWORD` | Seeded admin password | Required, at least 8 characters |
 | `GRAFANA_ADMIN_PASSWORD` | Grafana admin password | Only for the monitoring profile |
 | `MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE` | Which Actuator endpoints are public | Default `health,info,prometheus`. Production uses `health`. |
 | `DDL_AUTO` | Hibernate schema mode | Default `update` |
-| `PORT` | HTTP port | Default 8080. Render sets it automatically. |
+| `PORT` | HTTP port | Default 8080. Render and Railway set it automatically. |
+| `JAVA_TOOL_OPTIONS` | JVM options | Optional. Railway uses `-Xmx400m` to fit its 1 GB trial limit. |
 | `app.timezone` | Time zone for cutoffs and schedules | Default `Asia/Dhaka` |
+
+Docker Compose gives shell variables priority over `.env`. If a login does not work after you edited `.env`, check that you have not exported an old `ADMIN_EMAIL` or `ADMIN_PASSWORD` in your terminal.
 
 ## 10. CI/CD and Git workflow
 
@@ -333,24 +369,39 @@ Pages: `/token.html` (resident tokens and QR codes), `/guest.html` (guest tokens
 `.github/workflows/ci.yml` has two jobs:
 
 - **build-and-test** runs on every pull request and every push to `develop` and `main`. It sets up Java 25, runs `./mvnw -B verify` (all unit and integration tests) and uploads the test reports.
-- **deploy** runs only on a push to `main` and only after build-and-test succeeds. It calls the Render deploy hook, which is stored as the repository secret `RENDER_DEPLOY_HOOK_URL`. Render's own auto-deploy is turned off, so this pipeline is the only thing that deploys.
+- **deploy** runs only on a push to `main` and only after build-and-test succeeds. It calls the Render deploy hook, which is stored as the repository secret `RENDER_DEPLOY_HOOK_URL`. Render's own auto-deploy is turned off, so this pipeline is the only thing that deploys to Render.
+
+Railway is connected to the same `main` branch through the Railway GitHub app and redeploys by itself on every push to `main`.
 
 ### Branches and protection
 
 - `main` is the deployed branch and `develop` is the integration branch. Work happens on `feature/...` branches.
 - Both `main` and `develop` are protected with GitHub rulesets: changes must come through a pull request, at least one approval from another team member is required, the `build-and-test` check must pass, the branch must be up to date, force pushes and deletion are blocked, and there is no bypass list.
 - Feature branches are merged into `develop` through pull requests. Releases from `develop` to `main` are separate pull requests merged with a merge commit.
-- Commit messages follow a short convention such as `feat(token): ...`, `fix(...)`, `test(...)`, `build: ...`, `ci: ...`, `ops: ...`.
+- Commit messages follow a short convention such as `feat(token): ...`, `fix(...)`, `test(...)`, `build: ...`, `ci: ...`, `ops: ...`, `docs: ...`.
 
 ## 11. Deployment
 
-- **Application:** a Render web service built from the repository `Dockerfile` (Free instance, Singapore region), health check on `/actuator/health`.
-- **Database:** a Neon PostgreSQL project in Singapore, connected through environment variables. It has no expiry date on the free plan.
+The same Docker image runs on two hosts. Each host has its own Neon database, so the data on one site never appears on the other.
+
 - **Docker image:** multi-stage build (Maven on a Java 25 JDK image, then a slim Java 25 JRE image), running as a non-root user.
-- **Free tier behavior:** Render puts an idle service to sleep and Neon scales its compute to zero when idle, so the first request after a quiet period is slow. Open the health URL a few minutes before a demo.
-- **Second deployment:** the same Docker image on Railway is planned for a few days before the demo.
+- **Database:** Neon PostgreSQL projects in Singapore, connected through environment variables. Neon scales its compute to zero when idle, so the first database request after a quiet period is slow.
+
+### Render (primary)
+
+A Render web service built from the repository `Dockerfile` (Free instance, Singapore region), health check on `/actuator/health`. Render puts an idle service to sleep, so open the health URL a few minutes before a demo.
 
 To deploy yourself: create a Render web service from this repository using the Docker runtime, set the environment variables from the table above (database values from Neon, plus the JWT and admin variables), set the health check path to `/actuator/health`, turn Auto-Deploy off, and add the service's deploy hook URL as the GitHub secret `RENDER_DEPLOY_HOOK_URL`. After that, every merge into `main` deploys automatically.
+
+### Railway (second deployment)
+
+1. Create a separate Neon project and copy its host, database, user and password from the Connect panel (use the direct host, not the one with `-pooler`).
+2. In Railway, create a project with Deploy from GitHub repo, choose this repository and the `main` branch. Railway finds the `Dockerfile` and builds it. Install the Railway GitHub app for this repository so branches load and auto-deploy works.
+3. Add these variables on the service: `SPRING_DATASOURCE_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET` (a new value), `JWT_EXPIRY_MINUTES`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health` and `JAVA_TOOL_OPTIONS=-Xmx400m`. Do not set `PORT`, because Railway provides it.
+4. Under Settings, then Networking, generate a public domain and open `/actuator/health`. It should answer `{"status":"UP"}`.
+5. The first start creates the tables in the empty database and seeds the admin from `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Create the demo manager, staff and resident accounts afterwards.
+
+The Railway trial gives a one-time credit that lasts 30 days, with 1 GB of memory per service.
 
 ## 12. Monitoring
 
@@ -366,9 +417,9 @@ docker compose --profile monitoring up -d --build
 Two dashboards are provisioned automatically:
 
 - **HallMess Overview:** application up, uptime, JVM heap and threads, HTTP requests by status, average latency, CPU, database connections and garbage collection.
-- **HallMess Business Metrics:** custom counters for the domain: `token_validated_total` and `token_rejected_total` (by reason) for staff scans, plus `meal_opt_in_total` and `bills_generated_total`, which fill with data as those features record them.
+- **HallMess Business Metrics:** custom counters for the domain: `token_validated_total` and `token_rejected_total` (by reason) for staff scans, `meal_opt_in_total` for opt-ins and `bills_generated_total` for generated bills.
 
-Without the profile, plain `docker compose up --build` starts only the app and the database.
+Without the profile, plain `docker compose up --build` starts only the app and the database. On the live sites only `/actuator/health` is public, so the health check is the monitoring endpoint there.
 
 ## 13. Project structure
 
@@ -383,11 +434,12 @@ Without the profile, plain `docker compose up --build` starts only the app and t
 |   |-- auth/                     register, login, logout, JWT
 |   |-- user/                     users, roles, resident profiles, admin endpoints
 |   |-- menu/                     menu items (Flyweight)
-|   |-- meal/                     meals, cutoff and locking
+|   |-- meal/                     meals, cutoff and locking (scheduler)
 |   |-- selection/                opt-in and out, meal-off periods
 |   |-- token/                    tokens, QR, scan validation (Factory, Adapter)
 |   |-- report/                   counts, waste report, exports (Bridge)
-|   |-- billing/ payment/         bills and payments (in progress)
+|   |-- billing/                  bills, fixed charges, monthly job (Proxy)
+|   |-- payment/                  payments and the gateway (Adapter)
 |   |-- config/                   security, clock, scheduling, seeding
 |   `-- common/                   ApiError and exception handling
 |-- src/main/resources/static/    pages, css/ and js/api.js
@@ -398,15 +450,14 @@ Without the profile, plain `docker compose up --build` starts only the app and t
 
 | Member | Responsibility |
 |---|---|
-| Mukta (Member 1) | Authentication and security, user and resident management, fixed charges, billing and payments |
-| Shohana (Member 2) | Menu and meals, meal selection and cutoff rules, meal-off periods, reports and exports |
-| Anwesha (Member 3) | Meal tokens, QR codes and staff scanning, project skeleton, Git workflow, CI/CD, Docker, deployment, monitoring, documentation |
+| Mukta2004 (Member 1) | Authentication and security, user and resident management, fixed charges, billing and payments, bills and payment pages, Project Slide |
+| shohana-57 (Member 2) | Menu and meals, meal selection and cutoff rules, meal-off periods, reports and exports, Project Report |
+| AnweshaDS (Member 3) | Meal tokens, QR codes and staff scanning, project skeleton, Git workflow, CI/CD, Docker, Render and Railway deployment, monitoring, shared page theme and navigation |
 
 ## 15. Known limitations and roadmap
 
-- The billing and payment modules are still being built, so bills cannot be generated yet.
-- A login page is planned. Until then, logging in is done through the API or Swagger.
-- Swagger UI does not have an Authorize button yet, so protected endpoints are best tested with a tool such as curl.
+- Payments are simulated. The mock provider approves any account except one starting with `DECLINE`, and a real gateway would replace the adapter.
+- There is no separate admin dashboard. Admins use the manager dashboard and have an extra Accounts page.
 - A scheduled job that marks unscanned tokens as EXPIRED after their meal day is planned.
 - The database schema is managed by Hibernate rather than migration files, which is enough for this project but would need migrations for a real deployment.
-- The free hosting tiers sleep when idle.
+- Both hosts use free tiers: Render sleeps when idle, Neon scales to zero, and the Railway trial ends after 30 days or when its credit is used up.
